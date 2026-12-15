@@ -1,0 +1,178 @@
+gsap.registerPlugin(ScrollTrigger, SplitText);
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const fine = matchMedia('(hover: hover) and (pointer: fine)').matches;
+const K = window.Constellation;
+
+/* ---------- Défilement ---------- */
+let lenis;
+if (!reduce) {
+  lenis = new Lenis({ lerp: .1 });
+  lenis.on('scroll', ScrollTrigger.update);
+  gsap.ticker.add(t => lenis.raf(t * 1000));
+  gsap.ticker.lagSmoothing(0);
+}
+const goTo = y => {
+  if (typeof y !== 'number') y = (y.closest('.pin-spacer') || y).getBoundingClientRect().top + scrollY;
+  lenis ? lenis.scrollTo(y, { duration: 1.6, easing: t => 1 - Math.pow(1 - t, 4) }) : scrollTo(0, y);
+};
+
+document.addEventListener('click', e => {
+  const a = e.target.closest('a'); if (!a) return;
+  const id = a.getAttribute('href'); if (!id?.startsWith('#') || a.matches('.skip')) return;
+  e.preventDefault(); history.replaceState(null, '', id);
+  if (a.dataset.cat) Gallery.filter(a.dataset.cat);
+  goTo(id === '#top' ? 0 : $(id));
+});
+
+/* ---------- Lettres qui roulent ---------- */
+$$('.roll').forEach(el => {
+  const text = el.textContent.trim(); el.setAttribute('aria-label', text);
+  el.innerHTML = [...text].map((c, i) => `<span class="r" aria-hidden="true"><i style="--i:${i}" data-c="${c}">${c}</i></span>`).join('');
+});
+
+/* ---------- Constellation ---------- */
+if (K) {
+  K.setStages($$('[data-stage]'));
+  K.state.still = reduce;
+  if (reduce) K.state.intro = 1; else gsap.to(K.state, { intro: 1, duration: 2.6, ease: 'none', delay: .1 });
+  gsap.ticker.add(t => { K.state.vel = lenis ? lenis.velocity : 0; K.frame(t); });
+  if (fine && !reduce) {
+    addEventListener('pointermove', e => { const m = [e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2]; K.state.mouse = m; K.state.look = m; });
+    document.documentElement.addEventListener('pointerleave', () => { K.state.mouse = [9, 9]; });
+  }
+} else $('#reset').hidden = true;
+
+// Le personnage se disloque puis se recompose
+let breaking;
+const breakAvatar = () => {
+  if (!K || !['avatar', 'wave'].includes(K.stage()) || breaking?.isActive()) return;
+  breaking = gsap.timeline()
+    .to(K.state, { break: 1, duration: reduce ? .01 : .9, ease: 'expo.out' })
+    .to(K.state, { break: 0, duration: reduce ? .01 : 1.1, ease: 'back.out(1.3)' }, '+=.45');
+};
+$('#reset').addEventListener('click', breakAvatar);
+addEventListener('click', e => {
+  if (!K || e.target.closest('a,button,h1,h2,p')) return;
+  const [cx, cy] = K.center();
+  if (Math.abs(e.clientX / innerWidth - cx) < .2 && Math.abs(e.clientY / innerHeight - cy) < .4) breakAvatar();
+});
+const pulse = v => K && !reduce && gsap.to(K.state, { pulse: v, duration: .5, overwrite: 'auto' });
+$$('.level, .btn').forEach(el => { el.addEventListener('pointerenter', () => pulse(1)); el.addEventListener('pointerleave', () => pulse(0)); });
+
+/* ---------- Tout ce qui dépend de la police ---------- */
+document.fonts.ready.then(() => {
+  const nav = $('#nav'), splits = new Map();
+
+  if (!reduce) {
+    $$('[data-near]').forEach(h => splits.set(h, new SplitText(h, { type: 'words,chars' }).chars));
+
+    // Accueil : les lettres tombent et s'empilent comme des blocs
+    const hero = $('.hero h1');
+    gsap.timeline({ delay: .25 })
+      .from(splits.get(hero), { y: () => -innerHeight * gsap.utils.random(.5, .9), rotation: () => gsap.utils.random(-50, 50), opacity: 0, duration: 1.15, ease: 'bounce.out', stagger: .028 })
+      .from('.hero-copy > *, .reset', { opacity: 0, y: 24, duration: 1, ease: 'expo.out', stagger: .1 }, 1.1)
+      .from('.logo, .nav nav', { opacity: 0, duration: .8 }, 1.1)
+      .add(() => { hero.ready = true; });
+    gsap.to(hero, { yPercent: -45, ease: 'none', scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true } });
+
+    // Manifeste : les mots s'allument au scroll
+    const words = new SplitText('#manifesto', { type: 'words', aria: 'none' }).words;
+    gsap.fromTo(words, { opacity: .12 }, { opacity: 1, stagger: .12, ease: 'none', scrollTrigger: { trigger: '.manifesto', start: 'top 45%', end: 'bottom 115%', scrub: .5 } });
+
+    // Chaque titre entre avec un geste lié à son sujet
+    const enter = {
+      type: { opacity: 0, duration: .01, stagger: .045 },
+      jump: { y: -160, opacity: 0, rotation: () => gsap.utils.random(-25, 25), duration: 1, ease: 'bounce.out', stagger: .025 },
+      rise: { scaleY: 0, transformOrigin: '50% 100%', duration: .9, ease: 'expo.out', stagger: { each: .03, from: 'center' } },
+      swirl: { scale: 0, rotation: 360, x: () => gsap.utils.random(-300, 300), y: () => gsap.utils.random(-200, 200), duration: 1.1, ease: 'expo.out', stagger: .05 },
+      draw: { x: -90, skewX: 40, opacity: 0, duration: .9, ease: 'expo.out', stagger: .06 },
+      pop: { scale: 0, duration: .7, ease: 'back.out(2.4)', stagger: { each: .02, from: 'random' } }
+    };
+    $$('[data-enter]').forEach(h => {
+      const sec = h.closest('section');
+      gsap.timeline({ scrollTrigger: { trigger: h, start: 'top 72%', toggleActions: 'play none none reverse' }, onStart: () => { h.ready = false; }, onComplete: () => { h.ready = true; } })
+        .from(splits.get(h), enter[h.dataset.enter])
+        .from($$('.body, .level, .see, .actions', sec), { opacity: 0, x: sec.matches('.right') ? 60 : -60, duration: .9, ease: 'expo.out', stagger: .09 }, .35);
+    });
+
+    // Niveau : les triangles s'allument un par un pendant que le pourcentage monte
+    $$('.level').forEach(l => {
+      const max = +l.dataset.level, num = $('b', l), tris = $$('.tris i', l), o = { v: 0 };
+      num.textContent = '0 %'; tris.forEach(t => t.classList.remove('on'));
+      gsap.to(o, { v: max, duration: 1.5, ease: 'power2.out', delay: .35, scrollTrigger: { trigger: l, start: 'top 80%', toggleActions: 'play none none reset' },
+        onUpdate: () => { num.textContent = Math.round(o.v) + ' %'; tris.forEach((t, i) => t.classList.toggle('on', i < Math.round(o.v / 5))); } });
+    });
+  }
+
+  Gallery.init({ lenis, goTo, K, reduce, fine });
+
+  /* ---------- Bandeaux ---------- */
+  if (!reduce) $$('.marquee').forEach(m => {
+    const ul = $('ul', m), n = Math.ceil(innerWidth * 2 / ul.offsetWidth) + 1;
+    for (let i = 0; i < n; i++) { const c = ul.cloneNode(true); c.setAttribute('aria-hidden', 'true'); m.append(c); }
+    const dir = +m.dataset.dir; let x = 0, hover = 1, hv = 1, skew = 0;
+    m.addEventListener('pointerenter', () => { hover = .15; }); m.addEventListener('pointerleave', () => { hover = 1; });
+    gsap.ticker.add((t, ms) => {
+      const r = m.getBoundingClientRect(); if (r.top > innerHeight || r.bottom < 0) return;
+      const v = lenis.velocity; hv += (hover - hv) * .08; skew += (gsap.utils.clamp(-14, 14, v * .35) - skew) * .1;
+      x = gsap.utils.wrap(-ul.offsetWidth, 0, x - dir * hv * (Math.min(ms, 50) * .09 + Math.abs(v) * .8));
+      m.style.transform = `translate3d(${x}px,0,0) skewX(${-skew * dir}deg)`;
+    });
+  });
+
+  /* ---------- Navigation ---------- */
+  ScrollTrigger.create({ start: 0, end: 'max', onUpdate: s => nav.classList.toggle('hidden', s.direction > 0 && s.scroll() > 200) });
+  const links = $$('.nav nav a').map(a => [a, $(a.getAttribute('href'))]);
+  const mark = () => links.forEach(([a, s]) => {
+    const r = (s.closest('.pin-spacer') || s).getBoundingClientRect(), on = r.top < innerHeight / 2 && r.bottom > innerHeight / 2;
+    a.classList.toggle('active', on); on ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current');
+  });
+  ScrollTrigger.create({ start: 0, end: 'max', onUpdate: mark }); mark();
+  ScrollTrigger.sort(); ScrollTrigger.refresh();
+  if (location.hash.length > 1 && $(location.hash)) goTo($(location.hash));
+
+  /* ---------- Survols ---------- */
+  if (!fine || reduce) return;
+
+  // Titres : les lettres proches de la souris se soulèvent et changent de couleur
+  const ramp = gsap.utils.interpolate(['#ffffff', '#4c86ff', '#8fd0ff']);
+  splits.forEach((chars, h) => {
+    if (!h.dataset.enter && !h.matches('.hero h1')) h.ready = true;
+    h.addEventListener('pointermove', e => {
+      if (!h.ready) return;
+      const R = parseFloat(getComputedStyle(h).fontSize) * 1.5;
+      const mid = chars.map(c => { const r = c.parentElement.getBoundingClientRect(); return [r.left + c.offsetLeft + c.offsetWidth / 2, r.top + r.height / 2]; });
+      chars.forEach((c, i) => {
+        const dx = mid[i][0] - e.clientX, k = Math.max(0, 1 - Math.hypot(dx, mid[i][1] - e.clientY) / R);
+        gsap.to(c, { y: -k * R * .2, rotation: dx / R * k * 18, color: ramp(Math.min(1, k * 1.15)), duration: .35, ease: 'power3.out', overwrite: 'auto' });
+      });
+    });
+    h.addEventListener('pointerleave', () => {
+      if (h.ready) gsap.to(chars, { y: 0, rotation: 0, color: '#ffffff', duration: .9, ease: 'elastic.out(1,.45)', stagger: { each: .008, from: 'random' }, overwrite: 'auto' });
+    });
+  });
+
+  // Boutons magnétiques
+  $$('[data-magnet]').forEach(b => {
+    const s = $('span', b);
+    b.addEventListener('pointermove', e => {
+      const r = b.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
+      gsap.to(b, { x: x * .3, y: y * .45, duration: .4, overwrite: 'auto' }); gsap.to(s, { x: x * .15, y: y * .2, duration: .4, overwrite: 'auto' });
+    });
+    b.addEventListener('pointerleave', () => gsap.to([b, s], { x: 0, y: 0, duration: 1, ease: 'elastic.out(1,.35)', overwrite: 'auto' }));
+  });
+
+  // Triangle qui suit la souris
+  const f = $('#follower'); let mx = 0, my = 0, x = 0, y = 0, rot = 0, sc = 1, on = false, seen = false;
+  addEventListener('pointermove', e => {
+    mx = e.clientX; my = e.clientY; if (!seen) { seen = true; x = mx; y = my; f.style.opacity = 1; }
+    on = !!e.target.closest?.('a,button,.tris'); f.classList.toggle('on', on);
+  });
+  gsap.ticker.add(() => {
+    if (!seen) return;
+    const dx = mx - x, dy = my - y; x += dx * .16; y += dy * .16;
+    if (Math.hypot(dx, dy) > 4) { const a = Math.atan2(dy, dx) * 57.3 + 90; rot += (((a - rot) % 360 + 540) % 360 - 180) * .15; }
+    sc += ((on ? 2.1 : 1) - sc) * .15; f.style.transform = `translate(${x}px,${y}px) rotate(${rot}deg) scale(${sc})`;
+  });
+});

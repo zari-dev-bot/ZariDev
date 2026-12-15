@@ -5,6 +5,7 @@ on:
     paths:
       - "media/**"
       - ".github/galerie.py"
+      - "tools/vignettes.py"
       - ".github/workflows/site.yml"
   workflow_dispatch:
 
@@ -30,11 +31,13 @@ jobs:
           sudo apt-get install -y ffmpeg
       - name: Préparer la galerie
         run: python .github/galerie.py
+      - name: Créer les miniatures légères
+        run: python tools/vignettes.py
       - name: Enregistrer le résultat dans le dépôt
         run: |
           git config user.name "galerie-bot"
           git config user.email "galerie-bot@users.noreply.github.com"
-          git add media
+          git add media vignettes
           git diff --cached --quiet && exit 0
           git commit -m "Galerie : miniatures et liste mises à jour"
           git pull --rebase
