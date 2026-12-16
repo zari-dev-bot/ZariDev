@@ -25,6 +25,9 @@ window.Figure = (() => {
   // direction dans laquelle chaque os part quand le personnage éclate
   const BLAST = [[.2, -.3, -.5], [-.1, .3, -.7], [.3, 1.5, .5], [-1.2, .8, .3], [-1.9, .3, .6], [-2.3, -.5, .1], [1.2, .7, .4], [1.9, .1, .1], [2.2, -.7, .6], [-1, -1.1, .5], [.5, -.9, .4], [.9, -1.5, .1], [1.2, -2.1, .6]];
 
+  // pendant la chute, les directions sont celles de l'écran : tête devant à gauche, bras arrachés vers le haut par le vent, jambes derrière à droite
+  const BLAST_FALL = [[.3, -.5, -.1], [-.25, -.35, -.3], [-.75, -.45, .5], [-.55, .75, .9], [-.95, 1.25, .7], [-1.15, 1.75, .4], [.15, .95, -.7], [.35, 1.5, -.8], [.6, 2, -.5], [.75, -1.15, .6], [.95, .25, -.2], [1.35, .6, .2], [1.55, 1.15, .4]];
+
   // Chute libre sur le dos, vu de côté : tête à gauche, regard vers le ciel, bras et jambes aspirés vers le haut
   const falling = (t, f, look) => {
     const w = (s, p = 0) => Math.sin(t * s + p) * f, H = Math.PI / 2;
@@ -51,8 +54,8 @@ window.Figure = (() => {
       let q = about(J[j], A[i]);
       m[i] = p < 0 ? mul(T(0, Math.sin(t * 1.1) * .12, 0), q) : mul(m[p], q);
       if (Math.abs(boom) > .001) {
-        const b = BLAST[i], s = boom * 1.15;
-        q = mul(T(b[0] * s, b[1] * s - boom * boom * .35, b[2] * s), mul(m[i], about(centers[i], [b[1] * boom * 1.6, b[0] * boom * 1.2, b[2] * boom * 2.4])));
+        const b = (wave ? BLAST : BLAST_FALL)[i], s = boom * (wave ? 1.15 : 1), sway = Math.sin(t * 2.2 + i * 1.7) * .1 * boom;   // les morceaux flottent dans le vent
+        q = mul(T(b[0] * s, b[1] * s + sway + boom * boom * (wave ? -.35 : .1), b[2] * s), mul(m[i], about(centers[i], [b[1] * boom * 1.6, b[0] * boom * 1.2, b[2] * boom * 2.4])));
       } else q = m[i];
       out.set(q, i * 16);
     });

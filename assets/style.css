@@ -85,7 +85,7 @@ main{position:relative;z-index:1;overflow-x:clip}
 .gallery{height:100vh;height:100svh;min-height:600px;overflow:clip;position:relative}
 .track{display:flex;height:100%;width:max-content;padding-right:16vw;will-change:transform}
 .panel{height:100%;flex:none;display:flex;flex-direction:column;justify-content:center}
-.intro{width:min(60vw,860px);padding-left:max(var(--gutter),calc((100vw - 1280px)/2))}
+.intro{--pad:max(var(--gutter),calc((100vw - 1280px)/2));width:calc(var(--pad) + min(52vw,740px));padding-left:var(--pad)}
 .intro .body{margin-top:30px}
 .item{--w:min(58vw,74vh);width:var(--w);margin-right:clamp(30px,7vw,120px)}
 .shot{display:block;width:100%;aspect-ratio:4/3;border-radius:24px;overflow:hidden;position:relative;cursor:zoom-in}

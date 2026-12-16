@@ -13,6 +13,7 @@ if (!reduce) {
   gsap.ticker.lagSmoothing(0);
 }
 const goTo = y => {
+  lenis?.resize();                                  // clic juste après le chargement : la hauteur de page doit être à jour
   if (typeof y !== 'number') y = (y.closest('.pin-spacer') || y).getBoundingClientRect().top + scrollY;
   lenis ? lenis.scrollTo(y, { duration: 1.6, easing: t => 1 - Math.pow(1 - t, 4) }) : scrollTo(0, y);
 };
