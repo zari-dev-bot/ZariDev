@@ -4,9 +4,9 @@
 window.Gallery = (() => {
   const COPY = [
     ['3D - Blender - Boost table.png'], ['3D - Blender - Citerne.png'], ['3D - Blender - Poteau à champ de force.png'], ['3D - Blender - Socle fusée.png'],
-    ['3D - Blender - Zari on grass.mp4', 1], ['UI - Figma - UI Fiul_Money_Gemmes.png'], ['UI - Figma - Ui Luck.png'], ['UI - Figma - UI Rebirth.png'],
+    ['3D - Blender - Zari on grass.mp4', 1], ['UI - Figma - UI Fiul_Money_Gemmes.png'], ['UI - Figma - UI Fuel Tank Upgrade.png'], ['UI - Figma - UI Fuel Tank.png'], ['UI - Figma - Ui Luck.png'], ['UI - Figma - UI Rebirth.png'],
     ['UI - Figma - Ui Settings (my first UI).png'], ['Ui - Figma - Ui Upgrade Gold.png'], ['VFX - Roblox Studio - Aura Black Hole.mp4', 1],
-    ['VFX - Roblox Studio - Aura Blizare.mp4', 1], ['VFX - Roblox Studio - Aura Orage.mp4', 1], ['VFX - Roblox Studio - Aura supernova.mp4', 1]
+    ['VFX - Roblox Studio - Aura blizzard.mp4', 1], ['VFX - Roblox Studio - Aura Orage.mp4', 1], ['VFX - Roblox Studio - Aura supernova.mp4', 1]
   ].map(([f, video]) => {
     const [categorie, outil, titre] = f.replace(/\.\w+$/, '').split(' - ');
     return { fichier: f, categorie: categorie.toUpperCase(), outil, titre, miniature: video ? 'mini/' + f.replace(/\.\w+$/, '.png') : '' };
