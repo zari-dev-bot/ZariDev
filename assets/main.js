@@ -64,6 +64,7 @@ $$('.level, .btn').forEach(el => { el.addEventListener('pointerenter', () => pul
 /* ---------- Tout ce qui dépend de la police ---------- */
 document.fonts.ready.then(() => {
   const nav = $('#nav'), splits = new Map();
+  const ramp = gsap.utils.interpolate(['#ffffff', '#4c86ff', '#8fd0ff']);
 
   if (!reduce) {
     $$('[data-near]').forEach(h => splits.set(h, new SplitText(h, { type: 'words,chars' }).chars));
@@ -77,9 +78,22 @@ document.fonts.ready.then(() => {
       .add(() => { hero.ready = true; });
     gsap.to(hero, { yPercent: -45, ease: 'none', scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true } });
 
-    // Manifeste : les mots s'allument au scroll
-    const words = new SplitText('#manifesto', { type: 'words', aria: 'none' }).words;
-    gsap.fromTo(words, { opacity: .12 }, { opacity: 1, stagger: .12, ease: 'none', scrollTrigger: { trigger: '.manifesto', start: 'top 45%', end: 'bottom 115%', scrub: .5 } });
+    // Manifeste : la vague des titres traverse le texte au scroll, lettre par lettre
+    const man = $('#manifesto'), read = man.cloneNode(true);
+    read.removeAttribute('id'); read.className = 'sr'; man.before(read); man.setAttribute('aria-hidden', 'true');
+    const letters = new SplitText(man, { type: 'words,chars', aria: 'none' }).chars, last = [];
+    const HEAD = 5, TAIL = 16, front = { at: -HEAD };   // longueur de la vague, en lettres : devant, derrière
+    const surf = () => letters.forEach((c, i) => {
+      const d = gsap.utils.clamp(-HEAD, TAIL, front.at - i);
+      if (last[i] === d) return;
+      last[i] = d;
+      const t = d < 0 ? 1 + d / HEAD : 1 - d / TAIL, k = t * t * (3 - 2 * t);
+      c.style.transform = k ? `translateY(${-.34 * k}em) rotate(${(d < 0 ? 1 : -1) * k * (1 - k) * 40}deg)` : '';
+      c.style.color = ramp(Math.min(1, k * 1.15));
+      c.style.opacity = d < 0 ? .12 + .88 * k : 1;
+    });
+    surf();
+    gsap.to(front, { at: letters.length + TAIL, ease: 'none', onUpdate: surf, scrollTrigger: { trigger: '.manifesto', start: 'top 45%', end: 'bottom 115%', scrub: .5 } });
 
     // Chaque titre entre avec un geste lié à son sujet
     const enter = {
@@ -137,7 +151,6 @@ document.fonts.ready.then(() => {
   if (!fine || reduce) return;
 
   // Titres : les lettres proches de la souris se soulèvent et changent de couleur
-  const ramp = gsap.utils.interpolate(['#ffffff', '#4c86ff', '#8fd0ff']);
   splits.forEach((chars, h) => {
     if (!h.dataset.enter && !h.matches('.hero h1')) h.ready = true;
     h.addEventListener('pointermove', e => {

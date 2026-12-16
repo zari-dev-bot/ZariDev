@@ -66,6 +66,7 @@ main{position:relative;z-index:1;overflow-x:clip}
 /* Manifeste */
 .manifesto{min-height:210vh}
 .manifesto .wrap{position:sticky;top:0;height:100vh;display:flex;align-items:flex-start;padding-top:13vh}
+.manifesto .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .manifesto p{font-size:clamp(20px,2.75vw,38px);line-height:1.25;letter-spacing:-.025em;font-weight:400;max-width:31em;text-wrap:pretty}
 
 /* Compétences */
