@@ -13,6 +13,7 @@ window.Gallery = (() => {
   });
 
   const q = s => document.querySelector(s);
+  const EN = document.documentElement.lang === 'en';
   const sec = q('#galerie'), track = q('#track'), filters = q('#filters');
   const box = q('#lightbox'), stage = q('#lbStage'), caption = q('#lbCaption');
   let data = [], view = [], cat = '', ctx, o = {}, pos = 0, items = [];
@@ -23,7 +24,7 @@ window.Gallery = (() => {
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
   const tile = (d, i) => {
-    const b = el('button', { type: 'button', className: 'shot' }); b.setAttribute('aria-label', 'Agrandir : ' + name(d));
+    const b = el('button', { type: 'button', className: 'shot' }); b.setAttribute('aria-label', (EN ? 'View full size: ' : 'Agrandir : ') + name(d));
     const src = isVideo(d) ? d.miniature : d.fichier;
     const film = extra => Object.assign(el('video', { muted: true, loop: true, playsInline: true, src: url(d.fichier) + '#t=0.1' }), extra);
     if (src) {
@@ -88,7 +89,7 @@ window.Gallery = (() => {
   const show = i => {
     pos = (i + view.length) % view.length; const d = view[pos]; stage.querySelector('video')?.pause();
     const m = isVideo(d) ? el('video', { controls: true, autoplay: true, loop: true, playsInline: true, poster: light(d), src: url(d.fichier) }) : el('img', { alt: name(d), src: url(d.fichier) });
-    stage.replaceChildren(m); caption.textContent = `${name(d)}${d.outil ? ', réalisé sur ' + d.outil : ''} (${pos + 1} sur ${view.length})`;
+    stage.replaceChildren(m); caption.textContent = EN ? `${name(d)}${d.outil ? ', made with ' + d.outil : ''} (${pos + 1} of ${view.length})` : `${name(d)}${d.outil ? ', réalisé sur ' + d.outil : ''} (${pos + 1} sur ${view.length})`;
     return m;
   };
   const open = (i, from) => {
@@ -108,7 +109,7 @@ window.Gallery = (() => {
 
   const setData = list => {
     data = list.filter(d => d && typeof d.fichier === 'string').map(d => ({ ...d, categorie: (d.categorie || '').trim().toUpperCase() }));
-    filters.replaceChildren(...[['', 'Tout'], ...[...new Set(data.map(d => d.categorie))].filter(Boolean).sort().map(c => [c, c])].map(([c, label]) => {
+    filters.replaceChildren(...[['', EN ? 'All' : 'Tout'], ...[...new Set(data.map(d => d.categorie))].filter(Boolean).sort().map(c => [c, c])].map(([c, label]) => {
       const b = el('button', { type: 'button', textContent: label }); b.dataset.cat = c; b.onclick = () => filter(c); return b;
     }));
     build();
