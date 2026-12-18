@@ -10,6 +10,10 @@
     const q = new URLSearchParams(location.search).get('lang');
     const nav = (navigator.languages && navigator.languages[0]) || navigator.language || 'fr';
     document.documentElement.lang = q === 'fr' || q === 'en' ? q : nav.toLowerCase().startsWith('fr') ? 'fr' : 'en';
+    // Adresse officielle pour Google (la copie sur github.io renvoie aussi ici)
+    const c = document.createElement('link'); c.rel = 'canonical';
+    c.href = 'https://portfolio.zari-studio.com/' + (q === 'fr' || q === 'en' ? '?lang=' + q : '');
+    document.head.append(c);
   })();
 </script>
 
@@ -29,6 +33,58 @@ const NIVEAUX = {
 <title data-en="Zari, Roblox developer">Zari, développeur Roblox</title>
 <meta name="description" content="Zari, 17 ans, développeur Roblox : 3D / Blender, Mapper, VFX, GFX, UI, Luau et UGC. Découvre mes créations." data-en="Zari, 17, Roblox developer: 3D / Blender, Mapper, VFX, GFX, UI, Luau and UGC. Check out my work.">
 <meta name="google" content="notranslate">
+<link rel="alternate" hreflang="fr" href="https://portfolio.zari-studio.com/?lang=fr">
+<link rel="alternate" hreflang="en" href="https://portfolio.zari-studio.com/?lang=en">
+<link rel="alternate" hreflang="x-default" href="https://portfolio.zari-studio.com/">
+<meta property="og:locale" content="fr_FR">
+<meta property="og:locale:alternate" content="en_US">
+<!-- Fiche pour Google : qui tu es et tes réseaux -->
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "Person",
+   "@id": "https://portfolio.zari-studio.com/#zari",
+   "name": "Zari",
+   "alternateName": "ZariDev",
+   "url": "https://portfolio.zari-studio.com/",
+   "image": "https://portfolio.zari-studio.com/apercu.jpg",
+   "jobTitle": "Roblox developer",
+   "description": "Self-taught Roblox developer: 3D modeling in Blender, mapping, VFX, GFX, UI design and Luau scripting.",
+   "knowsAbout": [
+    "Roblox",
+    "Roblox Studio",
+    "Blender",
+    "3D modeling",
+    "VFX",
+    "GFX",
+    "UI design",
+    "Luau",
+    "UGC"
+   ],
+   "sameAs": [
+    "https://www.roblox.com/fr/users/2235875771/profile",
+    "https://www.tiktok.com/@zari.dev",
+    "https://guns.lol/0zari"
+   ]
+  },
+  {
+   "@type": "WebSite",
+   "@id": "https://portfolio.zari-studio.com/#site",
+   "name": "ZariDev",
+   "url": "https://portfolio.zari-studio.com/",
+   "inLanguage": [
+    "fr",
+    "en"
+   ],
+   "publisher": {
+    "@id": "https://portfolio.zari-studio.com/#zari"
+   }
+  }
+ ]
+}
+</script>
 <meta property="og:type" content="website">
 <meta property="og:title" content="Zari, développeur Roblox">
 <meta property="og:description" content="3D / Blender, Mapper, VFX, GFX, UI, Luau et UGC. Découvre mes créations.">
