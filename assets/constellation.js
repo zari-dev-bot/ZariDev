@@ -160,7 +160,7 @@ window.Constellation = (() => {
     baseplate: { ...base, ...baseplate, rx: .04, wob: .4, a: .75, fixed: 1 },
     suzanne: { ...base, ...suzanne, x: .5, s: 1.1, rx: .05, ry: .3 },
     island: { ...base, ...island, x: -.48, y: .1, s: .86, rx: .48, ry: .6, spin: -.25, turns: 1 },   // tourne dans le même sens que la galaxie qu'elle devient
-    vortex: { ...base, ...vortex, x: .48, rx: .5, s: .82, spin: -.9, turns: 2, sym: 3 },   // turns : tours en passant à la section suivante, dans le sens de spin (sinon celui de la galaxie). 
+    vortex: { ...base, ...vortex, x: .48, rx: .5, s: .82, spin: -.9, turns: 2 },   // turns : tours en passant à la section suivante, dans le sens de spin (sinon celui de la galaxie). 
     thumb: { ...base, ...thumb, x: -.48, y: -.2, s: .98, rx: .04, ry: -.32, turns: 1 },
     ui: { ...base, ...ui, x: .5, rx: .08, ry: .45, turns: 1 },
     code: { ...base, ...code, x: -.48, s: .88, rx: .08, ry: -.4 },
