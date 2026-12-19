@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="fr" translate="no">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#000000">
+<title>Page introuvable | ZariDev</title>
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+  /* ★ LANGUE : même règle que la page d'accueil (?lang=en ou ?lang=fr pour forcer) */
+  (() => {
+    const q = new URLSearchParams(location.search).get('lang');
+    const nav = (navigator.languages && navigator.languages[0]) || navigator.language || 'fr';
+    document.documentElement.lang = q === 'fr' || q === 'en' ? q : nav.toLowerCase().startsWith('fr') ? 'fr' : 'en';
+  })();
+</script>
+<style>
+@font-face{font-family:"Inter";src:url(/assets/fonts/inter-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{--void:#000;--white:#fff;--ash:#9a9a9a;--iris:#2f6bff;--gutter:clamp(20px,4vw,60px);--out:cubic-bezier(.16,1,.3,1)}
+*,*::before,*::after{box-sizing:border-box}*{margin:0;padding:0}
+html,body{height:100%;background:var(--void);color:var(--white);color-scheme:dark;overflow:hidden}
+body{font-family:"Inter",ui-sans-serif,system-ui,sans-serif;font-weight:200;font-size:18px;line-height:1.5;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid #8fc4ff;outline-offset:4px;border-radius:6px}
+
+/* Le même ciel que l'accueil, avec ton skin qui tombe */
+#constellation{position:fixed;inset:0;width:100%;height:100%;z-index:0}
+.stage-end{position:fixed;top:300vh;left:0;width:1px;height:1px;pointer-events:none}
+
+.logo{position:fixed;top:24px;left:var(--gutter);display:flex;align-items:center;gap:10px;font-size:18px;font-weight:400;letter-spacing:-.02em;z-index:2}
+.logo svg{width:24px}
+
+main{position:relative;z-index:1;height:100%;max-width:1440px;margin:0 auto;padding:0 var(--gutter);display:flex;flex-direction:column;justify-content:center;pointer-events:none}
+main > *{pointer-events:auto}
+.code{font-size:14px;font-weight:600;letter-spacing:.1em;color:#8fc4ff}
+h1{margin-top:14px;max-width:7em;font-size:clamp(44px,min(8.6vw,14vh),113px);font-weight:400;line-height:.95;letter-spacing:-.04em}
+.lead{margin-top:22px;max-width:24ch;color:var(--ash);font-size:clamp(17px,1.5vw,20px)}
+.btn{display:inline-block;margin-top:32px;align-self:flex-start;background:var(--iris);color:#fff;border-radius:24px;padding:14.4px 22px;font-size:14px;line-height:1.2;font-weight:600;letter-spacing:.025em;text-transform:uppercase;transition:background .3s,transform .4s var(--out)}
+.btn:hover{background:#4a80ff;transform:translateY(-2px)}
+.btn:active{transform:scale(.96)}
+
+/* Petits accrocs : quelque chose cloche, sans qu'on sache quoi */
+.hitch{transform:translateX(3px)}
+.split{text-shadow:-2px 0 rgba(47,107,255,.7),2px 0 rgba(255,77,94,.45)}
+.dim{opacity:.55}
+.corrupt{transform:translateX(-6px) skewX(-4deg);filter:drop-shadow(5px 0 0 rgba(255,77,94,.5)) drop-shadow(-5px 0 0 rgba(47,107,255,.6))}
+.shade{position:fixed;inset:0;z-index:0;pointer-events:none;opacity:0;transition:opacity 120s linear;
+  background:radial-gradient(ellipse at 50% 50%,transparent 35%,rgba(0,0,0,.75) 100%)}
+
+@media (max-width:899px){
+  main{justify-content:flex-end;padding-bottom:84px}
+  h1{font-size:clamp(44px,13vw,72px)}
+}
+</style>
+</head>
+<body>
+<canvas id="constellation" aria-hidden="true"></canvas>
+<div data-stage="avatar" aria-hidden="true"></div>
+<div data-stage="avatar" class="stage-end" aria-hidden="true"></div>
+
+<a class="logo" href="/" aria-label="ZariDev, accueil" data-en-aria="ZariDev, home">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#2f6bff" offset=".45"/><stop stop-color="#a9ccff" offset="1"/></linearGradient></defs><path d="M12 2 23 21H1z" fill="url(#lg)"/><path d="M12 2 12 21 1 21z" fill="#000" opacity=".28"/></svg>
+  <span>ZariDev</span>
+</a>
+
+<main>
+  <p class="code" aria-hidden="true">404</p>
+  <h1 data-en="Lost?">Tu t’es perdu ?</h1>
+  <p class="lead" data-en="This page doesn’t exist, or it fell into the void.">Cette page n’existe pas, ou elle est tombée dans le vide.</p>
+  <a class="btn" href="/" data-en="Back to the site">Retour au site</a>
+</main>
+
+<script>
+if (document.documentElement.lang === 'en') {
+  document.title = 'Page not found | ZariDev';
+  document.querySelectorAll('[data-en]').forEach(el => el.textContent = el.dataset.en);
+  document.querySelectorAll('[data-en-aria]').forEach(el => el.setAttribute('aria-label', el.dataset.enAria));
+}
+</script>
+<script src="/assets/skin.js"></script>
+<script src="/assets/figure.js"></script>
+<script>window.Figure && (window.Figure.props.length = 0);  // ici, juste le skin et les particules : pas de cubes ni de logos</script>
+<script src="/assets/constellation.js"></script>
+<script>
+(() => {
+  const K = window.Constellation;
+  const EN = document.documentElement.lang === 'en';
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const $ = s => document.querySelector(s);
+  const h1 = $('h1'), lead = $('.lead'), title = h1.textContent;
+
+  /* ---------- Le skin qui tombe, avec sa propre horloge ---------- */
+  // rate = vitesse du temps pour le personnage : 1 normal, proche de 0 = il reste suspendu
+  let clock = 0, rate = 1, goal = 1, freezeUntil = 0, prev = performance.now();
+  if (K) {
+    K.setStages([...document.querySelectorAll('[data-stage]')]);
+    K.state.still = reduce;
+    const t0 = prev;
+    const loop = now => {
+      const dt = Math.min(.05, (now - prev) / 1000); prev = now;
+      rate += (goal - rate) * (1 - Math.exp(-dt * 3));
+      clock += dt * rate;
+      K.state.intro = reduce ? 1 : Math.min(1, (now - t0) / 2600);
+      if (now > freezeUntil) K.frame(clock);
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+    if (matchMedia('(pointer: fine)').matches && !reduce) {
+      addEventListener('pointermove', e => { const m = [e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2]; K.state.mouse = m; K.state.look = m; });
+      document.documentElement.addEventListener('pointerleave', () => { K.state.mouse = [9, 9]; });
+    }
+  }
+
+  /* ---------- L'onglet t'appelle quand tu pars ---------- */
+  const tab = document.title;
+  document.addEventListener('visibilitychange', () => { document.title = document.hidden ? (EN ? 'Come back.' : 'Reviens.') : tab; });
+
+  if (reduce) return;
+
+  /* ---------- La page s'assombrit très lentement ---------- */
+  const shade = document.createElement('div'); shade.className = 'shade'; shade.setAttribute('aria-hidden', 'true');
+  document.body.append(shade);
+  requestAnimationFrame(() => shade.style.opacity = 1);
+
+  /* ---------- Accrocs, un seul à la fois, à intervalles irréguliers ---------- */
+  const blink = (el, cls, ms) => { el.classList.add(cls); setTimeout(() => el.classList.remove(cls), ms); };
+  const WHISPER = EN ? 'You shouldn’t have come.' : 'Tu n’aurais pas dû venir.';
+  const whisper = () => {                                                         // une autre phrase, le temps d'un clignement
+    h1.textContent = WHISPER;
+    setTimeout(() => h1.textContent = title, 110);
+  };
+  setTimeout(whisper, rnd(7000, 10000));                                            // la première fois arrive vite
+  const hitches = [
+    [3, () => { freezeUntil = performance.now() + rnd(90, 160); }],                 // il se fige une fraction de seconde
+    [2, () => { goal = .04; setTimeout(() => goal = 1, rnd(1600, 2600)); }],        // il reste suspendu dans le vide, puis repart
+    [2, () => blink(document.getElementById('constellation'), 'hitch', 70)],       // le ciel saute de quelques pixels
+    [2, () => blink(h1, 'split', 60)],                                             // le titre se dédouble
+    [2, () => {                                                                     // une lettre du titre change
+      const i = [...title].findIndex((c, k) => k > 2 && /\p{L}/u.test(c) && Math.random() < .3);
+      if (i < 0) return;
+      h1.textContent = title.slice(0, i) + '▯' + title.slice(i + 1);
+      setTimeout(() => h1.textContent = title, 80);
+    }],
+    [3, whisper],
+    [1, () => blink(lead, 'dim', 50)],
+    [3, () => {                                                                     // ton skin se disloque une ou deux images, puis se remet
+      if (!K) return;
+      const sky = document.getElementById('constellation');
+      const glitch = on => { K.state.break = on ? rnd(.55, 1) : 0; sky.classList.toggle('corrupt', on); };
+      glitch(true); setTimeout(() => glitch(false), rnd(50, 90));
+      if (Math.random() < .5) setTimeout(() => { glitch(true); setTimeout(() => glitch(false), 40); }, rnd(120, 200));
+    }]
+  ];
+  const bag = hitches.flatMap(([w, f]) => Array(w).fill(f));
+  const next = () => {
+    bag[Math.random() * bag.length | 0]();
+    setTimeout(next, rnd(3000, 8000));
+  };
+  setTimeout(next, rnd(3500, 5000));
+})();
+</script>
+</body>
+</html>

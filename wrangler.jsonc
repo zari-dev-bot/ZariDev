@@ -1,0 +1,10 @@
+// Réglages de Cloudflare pour le site (dossier entier servi tel quel)
+{
+  "name": "zaridev",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": ".",
+    // Adresse inconnue : affiche 404.html au lieu d'une page blanche
+    "not_found_handling": "404-page"
+  }
+}
