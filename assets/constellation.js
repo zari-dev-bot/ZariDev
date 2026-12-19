@@ -162,7 +162,7 @@ window.Constellation = (() => {
     island: { ...base, ...island, x: -.48, y: .1, s: .86, rx: .48, ry: .6, spin: -.25, turns: 1 },   // tourne dans le même sens que la galaxie qu'elle devient
     vortex: { ...base, ...vortex, x: .48, rx: .5, s: .82, spin: -.9, turns: 2 },   // turns : tours en passant à la section suivante, dans le sens de spin (sinon celui de la galaxie). 
     thumb: { ...base, ...thumb, x: -.48, y: -.2, s: .98, rx: .04, ry: -.32, turns: 1 },
-    ui: { ...base, ...ui, x: .5, rx: .08, ry: .45, turns: 1 },
+    ui: { ...base, ...ui, x: .5, rx: .08, ry: .45, turns: 1, dir: 1 },   // dir: 1 = tour dans l'autre sens
     code: { ...base, ...code, x: -.48, s: .88, rx: .08, ry: -.4 },
     scatter: { ...base, ...scatter, wob: .3, a: .22, fixed: 1 },
     wave: { ...base, ...avatar, x: .5, y: 0, s: 1.15, av: 1, wave: 1 }
@@ -338,7 +338,7 @@ window.Constellation = (() => {
     // Rotation entre deux sections : le plus court chemin plus les tours voulus (turns), jamais le cumul depuis l'ouverture de la page
     let rA = ry(A); const rB = ry(B), TAU = Math.PI * 2;
     // On choisit le nombre de tours entiers le plus proche de turns, dans le sens où la forme tourne déjà
-    const want = A.turns && A !== B ? (B.spin ? Math.sign(B.spin) : A.spin ? Math.sign(A.spin) : -1) * A.turns * TAU : 0;
+    const want = A.turns && A !== B ? (B.spin ? Math.sign(B.spin) : A.spin ? Math.sign(A.spin) : A.dir || -1) * A.turns * TAU : 0;
     const rest = k < 1e-3 || k > 1 - 1e-3;
     const enter = !rest && (wrapSeg !== i || wasRest);
     if (wrapSeg !== i || rest) wrapN = Math.round((want - (rB - rA)) / TAU);
