@@ -159,10 +159,10 @@ window.Constellation = (() => {
     avatar: { ...base, ...avatar, x: .54, y: 0, s: 1.08, rx: .3, ry: -.2, av: 1, fall: 1 },
     baseplate: { ...base, ...baseplate, rx: .04, wob: .4, a: .75, fixed: 1 },
     suzanne: { ...base, ...suzanne, x: .5, s: 1.1, rx: .05, ry: .3 },
-    island: { ...base, ...island, x: -.48, y: .1, s: .86, rx: .48, ry: .6, spin: .25 },
-    vortex: { ...base, ...vortex, x: .48, rx: .5, s: .82, spin: -.9 },
-    thumb: { ...base, ...thumb, x: -.48, y: -.2, s: .98, rx: .04, ry: -.32 },
-    ui: { ...base, ...ui, x: .5, rx: .08, ry: .45 },
+    island: { ...base, ...island, x: -.48, y: .1, s: .86, rx: .48, ry: .6, spin: -.25, turns: 1 },   // tourne dans le même sens que la galaxie qu'elle devient
+    vortex: { ...base, ...vortex, x: .48, rx: .5, s: .82, spin: -.9, turns: 2, sym: 3 },   // turns : tours en passant à la section suivante, dans le sens de spin (sinon celui de la galaxie). 
+    thumb: { ...base, ...thumb, x: -.48, y: -.2, s: .98, rx: .04, ry: -.32, turns: 1 },
+    ui: { ...base, ...ui, x: .5, rx: .08, ry: .45, turns: 1 },
     code: { ...base, ...code, x: -.48, s: .88, rx: .08, ry: -.4 },
     scatter: { ...base, ...scatter, wob: .3, a: .22, fixed: 1 },
     wave: { ...base, ...avatar, x: .5, y: 0, s: 1.15, av: 1, wave: 1 }
@@ -303,7 +303,7 @@ window.Constellation = (() => {
   addEventListener('resize', resize); resize();
 
   const state = { intro: 0, break: 0, pulse: 0, drift: 0, mouse: [9, 9], look: [0, 0], vel: 0, still: false };
-  let stages = [], p = 0, fall = 0, walk = 0, last = 0, seg = -1;
+  let stages = [], p = 0, fall = 0, walk = 0, last = 0, seg = -1, spinT = 0, wrapN = 0, wrapSeg = -1, wasRest = true;
   const sm = [9, 9], lk = [0, 0], mix = (a, b, t) => a + (b - a) * t;
 
   const frame = time => {
@@ -320,19 +320,35 @@ window.Constellation = (() => {
     const spd = Math.min(1, Math.abs(state.vel) / 22);
     walk = mix(walk, spd * .85, 1 - Math.exp(-dt * 6));
     const falls = (A.fall ? 1 - e : 0) + (B.fall ? e : 0); if (!state.still) fall += dt * falls * (2.6 + walk * 12);
+    // Horloge des formes qui tournent : elle n'avance que sur une section qui tourne
+    if (!state.still) spinT += dt * ((A.spin ? 1 - e : 0) + (B.spin ? e : 0));
     for (const j of [0, 1]) { sm[j] = mix(sm[j], state.mouse[j], 1 - Math.exp(-dt * 12)); lk[j] = mix(lk[j], state.look[j], 1 - Math.exp(-dt * 4)); }
 
     const asp = W / H, mob = W < 900, t = state.still ? 4 : time;
     const ox = s => mob ? 0 : s.x, oy = s => mob && !s.fixed ? .42 : s.y * .1;
     const sc = s => s.fixed ? 1 : s.s * (mob ? Math.min(.62, asp * (s.av ? .95 : 1.05)) : Math.min(1, asp / 1.65));
-    const ry = s => s.ry - (s.fixed ? lk[0] * .06 : lk[0] * .45) + (s.fixed ? 0 : s.spin ? t * s.spin : Math.sin(t * .4) * .12);
+    const ry = s => s.ry - (s.fixed ? lk[0] * .06 : lk[0] * .45) + (s.fixed ? 0 : s.spin ? spinT * s.spin + (s.phase || 0) : Math.sin(t * .4) * .12);
     const al = s => s.a * (mob ? .75 : 1);
 
     // Le vrai skin apparaît quand les triangles l'ont formé, et se dissout en quittant la section
     const st = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
     const vis = !ready ? 0 : Math.min(st((state.intro - .62) / .38), A.av ? 1 - st(k / .34) : B.av ? st((k - .62) / .38) : 0);
     const bones = A.av || B.av ? F.pose(t, (A.av ? A : B).wave, 1 + walk * 1.6, state.break, lk) : null;
-    const scale = mix(sc(A), sc(B), e), off = [mix(ox(A), ox(B), e), mix(oy(A), oy(B), e)], rot = [mix(A.rx, B.rx, e) - lk[1] * .12, mix(ry(A), ry(B), e)];
+    const scale = mix(sc(A), sc(B), e), off = [mix(ox(A), ox(B), e), mix(oy(A), oy(B), e)], rot = [mix(A.rx, B.rx, e) - lk[1] * .12, 0];
+    // Rotation entre deux sections : le plus court chemin plus les tours voulus (turns), jamais le cumul depuis l'ouverture de la page
+    let rA = ry(A); const rB = ry(B), TAU = Math.PI * 2;
+    // On choisit le nombre de tours entiers le plus proche de turns, dans le sens où la forme tourne déjà
+    const want = A.turns && A !== B ? (B.spin ? Math.sign(B.spin) : A.spin ? Math.sign(A.spin) : -1) * A.turns * TAU : 0;
+    const rest = k < 1e-3 || k > 1 - 1e-3;
+    const enter = !rest && (wrapSeg !== i || wasRest);
+    if (wrapSeg !== i || rest) wrapN = Math.round((want - (rB - rA)) / TAU);
+    if (enter && A.sym && (k < .05 || k > .95)) {
+      // On commence à défiler : la galaxie (3 bras identiques) se recale sur une position qui lui ressemble exactement, pour viser turns au plus juste
+      const P = TAU / A.sym, m = Math.round((rB - rA + wrapN * TAU - want) / P);
+      A.phase = (A.phase || 0) + m * P; rA += m * P;
+    }
+    wrapSeg = i; wasRest = rest;
+    rot[1] = rA + (rB - rA + wrapN * TAU) * e;
 
     gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     if (vis > 0) {
