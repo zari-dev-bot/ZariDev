@@ -86,11 +86,14 @@ document.fonts.ready.then(() => {
 
     // Accueil : les lettres tombent et s'empilent comme des blocs
     const hero = $('.hero h1');
-    gsap.timeline({ delay: .25 })
+    // Si la sécurité de index.html a déjà affiché le texte, on ne le cache pas pour l'animer
+    if (!document.documentElement.classList.contains('wait')) hero.ready = true;
+    else gsap.timeline({ delay: .25 })
       .from(splits.get(hero), { y: () => -innerHeight * gsap.utils.random(.5, .9), rotation: () => gsap.utils.random(-50, 50), opacity: 0, duration: 1.15, ease: 'bounce.out', stagger: .028 })
       .from('.hero-copy > *, .reset', { opacity: 0, y: 24, duration: 1, ease: 'expo.out', stagger: .1 }, 1.1)
       .from('.logo, .nav nav', { opacity: 0, duration: .8 }, 1.1)
       .add(() => { hero.ready = true; });
+    document.documentElement.classList.remove('wait');   // les lettres sont en place hors de vue : on peut montrer la page
     gsap.to(hero, { yPercent: -45, ease: 'none', scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true } });
 
     // Manifeste : la vague des titres traverse le texte au scroll, lettre par lettre

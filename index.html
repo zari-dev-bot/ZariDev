@@ -17,6 +17,15 @@
   })();
 </script>
 
+<!-- Garde la page noire jusqu'à l'animation d'entrée. Sécurité : si le chargement est trop long ou échoue, le texte s'affiche quand même -->
+<style>.wait main,.wait .nav{visibility:hidden}</style>
+<script>
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const root = document.documentElement, show = () => root.classList.remove('wait');
+    root.classList.add('wait'); setTimeout(show, 8000); addEventListener('load', () => setTimeout(show, 2500));
+  }
+</script>
+
 <!-- ★ MES COMPÉTENCES : change seulement les chiffres (de 0 à 100), le reste se met à jour tout seul ★ -->
 <script>
 const NIVEAUX = {
