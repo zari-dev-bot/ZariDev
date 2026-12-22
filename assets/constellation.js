@@ -41,21 +41,21 @@ window.Constellation = (() => {
 
   // Le cube de Blender, qui se modèle tout seul. Une ligne = une modification, appliquée par-dessus les précédentes
   // cut : position des découpes par axe, out : extrusion des faces [droite, gauche, haut, bas, avant, arrière]
-  // cap : taille des faces extrudées, twist : torsion, soft : lissage, ball : sphère, sel : partie allumée, at : place des flèches
-  const START = { cut: [1, 1, 1], out: [0, 0, 0, 0, 0, 0], cap: 1, twist: 0, soft: 0, ball: 0, at: [0, 0, 0] };
+  // cap : taille des faces extrudées, ball : sphère, sel : partie allumée
+  const START = { cut: [1, 1, 1], out: [0, 0, 0, 0, 0, 0], cap: 1, ball: 0 };
   const EDITS = [
     { sel: '' },
     { sel: 'y', cut: [1, .45, 1] },
     { sel: 'x', cut: [.45, .45, 1] },
     { sel: 'z', cut: [.45, .45, .45] },
-    { sel: '2', out: [0, 0, .95, 0, 0, 0], at: [0, 1.95, 0] },
-    { sel: '0', out: [.95, 0, .95, 0, 0, 0], at: [1.95, 0, 0] },
-    { sel: '1', out: [.95, .95, .95, 0, 0, 0], at: [-1.95, 0, 0] },
-    { sel: '4', out: [.95, .95, .95, 0, .95, 0], at: [0, 0, 1.95] },
-    { sel: 'cap', cap: 1.5, at: [0, 0, 0] },
-    { sel: 'all', twist: .5 },
-    { sel: 'all', soft: 1 },
+    { sel: '2', out: [0, 0, .95, 0, 0, 0] },
+    { sel: '0', out: [.95, 0, .95, 0, 0, 0] },
+    { sel: '1', out: [.95, .95, .95, 0, 0, 0] },
+    { sel: '4', out: [.95, .95, .95, 0, .95, 0] },
+    { sel: 'cap', cap: 1.5 },
+    { sel: 'all', out: [0, 0, 0, 0, 0, 0], cap: 1 },   // les blocs rentrent : cube propre avant la sphère
     { sel: 'all', ball: 1 },
+    { sel: 'all', ball: 0 },
     { sel: 'all', ...START }
   ];
   const STEP = 1.25, SIZE = 1.2;               // secondes par modification, taille du cube
@@ -64,14 +64,20 @@ window.Constellation = (() => {
     const seg = () => [0, 1, 2, 2, 3, 4, 0, 4][rnd() * 8 | 0] + rnd();
     const s = shape(i => {
       const r = rnd(), f = [0, 0, 1, 1, 2, 2, 4, 4, 3, 5][rnd() * 10 | 0], ex = f !== 3 && f !== 5; let o;
-      if (r < .07) { const a = rnd() * 3 | 0, tip = rnd() < .45, h = rnd(), q = tip ? (1 - h) * .11 : .012, g = rnd() * 6.283; o = { g: [0, 0, 0], c: a ? C.amber : C.white }; o.g[a] = tip ? .85 + h * .3 : h * .85; o.g[(a + 1) % 3] = Math.cos(g) * q; o.g[(a + 2) % 3] = Math.sin(g) * q; }
+      if (r < .07) { const a = rnd() * 3 | 0, tip = rnd() < .45, h = rnd(), q = tip ? (1 - h) * .11 : .012, g = rnd() * 6.283; o = { g: [0, 0, 0], axis: a, c: a ? C.amber : C.white }; o.g[a] = tip ? .85 + h * .3 : h * .85; o.g[(a + 1) % 3] = Math.cos(g) * q; o.g[(a + 2) % 3] = Math.sin(g) * q; }
       else if (r < .15) { const n = (rnd() * 9 | 0) - 4, l = (rnd() - .5) * 6; o = { floor: rnd() < .5 ? [n * .75, l] : [l, n * .75], c: C.blue.map(v => v * .75) }; }
       else {
         let u, v, line = -1;
         if (r < .27) { u = ex && rnd() < .5 ? 2 + (rnd() * 2 | 0) : rnd() * 6 | 0; v = ex && u % 5 && rnd() < .6 ? 2 + (rnd() * 2 | 0) : rnd() * 6 | 0; }                       // sommets
         else if (r < .84) { const n = (ex ? [0, 5, 1, 4, 2, 3, 2, 3, 2, 3, 2, 3] : [0, 5, 0, 5, 1, 4, 1, 4, 0, 5, 1, 4])[rnd() * 12 | 0], m = ex && (n === 2 || n === 3) && rnd() < .92 ? [1, 3, 2, 2, 1, 3, 2][rnd() * 7 | 0] + rnd() : seg(); if (rnd() < .5) { u = n; v = m; line = AX[f][1]; } else { u = m; v = n; line = AX[f][2]; } if (n % 5 === 0) line = -1; }   // arêtes
         else { const c = ex && rnd() < .7; u = c ? 2 + rnd() : seg(); v = c ? 2 + rnd() : seg(); }   // faces
-        o = { f, u, v, line, cap: u >= 1.9 && u <= 3.1 && v >= 1.9 && v <= 3.1, c: r < .27 ? C.amber : r < .84 ? tint(C.iris, .8) : C.blue };
+        // place sur la sphère : même face, quadrillage régulier de 4 cases sur 4
+        const even = n => n === 0 ? -1 : n === 5 ? 1 : rnd() < .34 ? 0 : n < 3 ? -.5 : .5, mid = r >= .84 ? [0, 0, 1, 0, 0] : [0, 2, 3, 2, 0], flow = (n, w) => { let a = 0; for (let k = 0; k < (n | 0); k++) a += w[k]; return (a + w[n | 0] * (n % 1)) / w.reduce((p, q) => p + q) * 2 - 1; },   // chaque point garde son rang, donc rien ne se croise
+          inner = (n, m) => ex && (r >= .84 ? n > 2 && n < 3 : (m === 2 || m === 3) && n > 1 && n < 4), bu = Number.isInteger(u) ? even(u) : flow(u, inner(u, v) ? mid : [2, 1, 2, 1, 2]), bv = Number.isInteger(v) ? even(v) : flow(v, inner(v, u) ? mid : [2, 1, 2, 1, 2]), d = [0, 0, 0];
+        d[AX[f][0]] = f % 2 ? -1 : 1; d[AX[f][1]] = Math.tan(bu * Math.PI / 4); d[AX[f][2]] = Math.tan(bv * Math.PI / 4); const far = 1.5 / Math.hypot(...d), round = d.map(v => v * far);
+        // part arrière de la sphère, vue depuis l'écran
+        const deep = Math.sin(.38) * round[1] + Math.cos(.38) * (Math.sin(.55) * round[0] + Math.cos(.55) * round[2]);
+        o = { round, dim: .82 * (1 - Math.min(1, Math.max(0, deep / .5 + .5))), f, u, v, line, cap: u >= 1.9 && u <= 3.1 && v >= 1.9 && v <= 3.1, c: r < .27 ? C.amber : r < .84 ? tint(C.iris, .8) : C.blue };
       }
       info[i] = o; return [[0, 0, 0], o.c];
     });
@@ -82,24 +88,20 @@ window.Constellation = (() => {
     // Calcule la forme à l'instant t et l'écrit dans les tampons
     s.anim = t => {
       const n = Math.floor(t / STEP) % keys.length, q = (t / STEP) % 1, now = keys[n], from = keys[(n || keys.length) - 1];
-      const e = 1 - Math.pow(1 - Math.min(1, q / .6), 4), S = mixS(from, now, e), lit = Math.min(1, q * 8) * (1 - Math.max(0, q - .55) / .45), at = [0, 0, 0];
-      const bend = p => {
-        const a = p[1] * S.twist, c = Math.cos(a), d = Math.sin(a); let x = p[0] * c - p[2] * d, y = p[1], z = p[0] * d + p[2] * c;
-        const r = Math.hypot(x, y, z) || 1, k = 1 + ((.62 + r * .42) / r - 1) * S.soft; const m = k + (1.55 / r - k) * S.ball;
-        return [x * m, y * m, z * m];
-      };
-      const g0 = bend(S.at).map((v, i) => S.at[i] ? v : 0);
+      const g = Math.min(1, q / .8), e = now.ball !== from.ball ? g * g * (3 - 2 * g) : 1 - Math.pow(1 - Math.min(1, q / .6), 4), S = mixS(from, now, e), lit = Math.min(1, q * 8) * (1 - Math.max(0, q - .55) / .45), at = [0, 0, 0];
+      const tool = '012345'.includes(now.sel) && now.sel ? now.sel >> 1 : 'xyz'.indexOf(now.sel || '-');   // axe utilisé par la modification en cours
       for (let i = 0; i < M; i++) {
         const o = info[i], j = i * 3; let x, sel = 0;
-        if (o.g) x = [g0[0] + o.g[0], g0[1] + o.g[1], g0[2] + o.g[2]];
+        let glow = 1;
+        if (o.g) { x = o.g; glow = (1 - S.ball) * (tool === o.axis ? .5 + .5 * lit : .5); }   // les flèches restent au centre, seul l'axe utilisé s'allume
         else if (o.floor) x = [o.floor[0], -1.6, o.floor[1]];
         else {
           const [a, b, c] = AX[o.f], h = S.out[o.f], w = Math.min(up(o.u), up(o.v)), cap = h > .01 ? 1 + (S.cap - 1) * Math.min(1, h) : 1; at[a] = (o.f % 2 ? -1 : 1) * (1 + h * w); at[b] = grid(o.u, S.cut[b], cap); at[c] = grid(o.v, S.cut[c], cap);
-          x = bend(at);
-          const k = now.sel; sel = k === 'all' ? .55 : k === 'cap' ? (o.cap && h > .01 ? 1 : 0) : 'xyz'.includes(k) && k ? (o.line === 'xyz'.indexOf(k) ? 1 : 0) : k && o.f === +k && w > .01 ? 1 : 0;
+          x = at.map((v, k) => v + (o.round[k] - v) * S.ball); glow = 1 - o.dim * S.ball;
+          const k = now.sel; sel = k === 'all' ? .55 - .3 * S.ball : k === 'cap' ? (o.cap && h > .01 ? 1 : 0) : 'xyz'.includes(k) && k ? (o.line === 'xyz'.indexOf(k) ? 1 : 0) : k && o.f === +k && w > .01 ? 1 : 0;
         }
         sel *= lit;
-        for (let k = 0; k < 3; k++) { s.p[j + k] = x[k] * SIZE; s.c[j + k] = o.c[k] + (1 - o.c[k]) * sel; }
+        for (let k = 0; k < 3; k++) { s.p[j + k] = x[k] * SIZE; s.c[j + k] = (o.c[k] + (1 - o.c[k]) * sel) * glow; }
       }
     };
     s.anim(0); s.rest = STEP * 7.99; return s;
@@ -425,24 +427,30 @@ window.Constellation = (() => {
     return s;
   })();
 
-  // Luau : le logo s'écrit en lignes de code, le script accélère le personnage chaque seconde, et passé 100 il se désintègre
-  const SCRIPT = ['local zari = script.Parent', 'local hum = zari.Humanoid', 'while task.wait(1) do', '  hum.WalkSpeed += 20', '  if hum.WalkSpeed > 100 then', '    return desintegrer(zari)', '  end', 'end'];
-  const SPEEDS = [16, 36, 56, 76, 96, 116];   // 16 : vitesse de départ dans Roblox, puis +20 par seconde
+  // Luau : le logo s'écrit en lignes de code, la vitesse du personnage double chaque seconde, et passé 1000 il se désintègre
+  const SCRIPT = ['local zari = script.Parent', 'local hum = zari.Humanoid', 'while hum.WalkSpeed < 1000 do', '  task.wait(1)', '  hum.WalkSpeed *= 2', 'end', 'desintegrer(zari)'];
+  const SPEEDS = [16, 32, 64, 128, 256, 512, 1024];   // le compteur : 16, la vitesse de départ dans Roblox, puis le double chaque seconde
+  const PACE = [30, 48, 64, 80, 95, 108, 118];   // la vitesse montrée à l'écran : un vrai doublement serait illisible
   // Début de chaque étape, en secondes ; loop : début de la boucle, dust : début de la désintégration
-  const L = { write: 1.5, hero: 4.7, hum: 5.4, loop: 6, dust: 11.5, back: 14.5, end: 16.5 };
+  const L = { write: .6, hero: 2.5, hum: 2.9, loop: 3.6, dust: 10.4, back: 12.9, end: 14.9 }, TYPE = 1.2;   // TYPE : durée d'écriture du code
+  const GHOST_LEG = .6;   // opacité de la seconde jambe, 0 pour l'enlever
   const code = (() => {
     const clamp = x => x < 0 ? 0 : x > 1 ? 1 : x, ease = x => x * x * (3 - 2 * x), span = (t, a, b) => clamp((t - a) / (b - a)), lerp = (a, b, t) => a + (b - a) * t;
-    const COLS = 30, CW = .186, LH = .37, X0 = -COLS * CW / 2, lineY = k => 3.1 - k * LH, FLOOR = -3.2, TALL = 3.05;
+    const COLS = 29, CW = .216, LH = .47, X0 = -COLS * CW / 2, lineY = k => 3.27 - k * LH, FLOOR = -3.2, TALL = 3.05;
     // le texte en points, avec les couleurs d'un éditeur
     const cv = document.createElement('canvas'), px = 40, row = 90; cv.width = COLS * px; cv.height = row * SCRIPT.length;
     const g = cv.getContext('2d', { willReadFrequently: true }), ink = [], tint = [];
     g.font = '700 100px Consolas, Menlo, "Courier New", monospace'; const size = 100 * px / g.measureText('0').width; g.font = `700 ${size}px Consolas, Menlo, "Courier New", monospace`; g.textBaseline = 'middle';
     SCRIPT.forEach((l, k) => {
-      const c = []; for (const m of l.matchAll(/"[^"]*"|[A-Za-z]+|[\d.]*\d|\s+|./g)) { const w = m[0], next = l[m.index + w.length], tone = /^(for|do|local|end|function|if|then|return)$/.test(w) ? C.magenta : /^[\d.]*\d$|^true$|^"/.test(w) ? C.teal : next === '(' ? C.teal : /^[A-Za-z]/.test(w) ? C.white : C.amber; for (let n = 0; n < w.length; n++) c.push(tone); }
+      const c = []; for (const m of l.matchAll(/"[^"]*"|[A-Za-z]+|[\d.]*\d|\s+|./g)) { const w = m[0], next = l[m.index + w.length], tone = /^(for|do|local|end|function|if|then|return|while)$/.test(w) ? C.magenta : /^[\d.]*\d$|^true$|^"/.test(w) ? C.teal : next === '(' ? C.teal : /^[A-Za-z]/.test(w) ? C.white : C.amber; for (let n = 0; n < w.length; n++) c.push(tone); }
       tint.push(c); [...l].forEach((ch, n) => g.fillText(ch, n * px, row * (k + .5)));
     });
     const d = g.getImageData(0, 0, cv.width, cv.height).data;
     for (let j = 0; j < cv.height; j++) for (let i = 0; i < cv.width; i++) if (d[(j * cv.width + i) * 4 + 3] > 140) { const k = j / row | 0, n = i / px | 0; ink.push([X0 + i / px * CW, lineY(k) - ((j - k * row) / row - .5) * row / px * CW, k, tint[k][n] || C.white]); }
+    // le même texte en vraie image, affiché net par-dessus les triangles une fois chaque lettre posée
+    const page = document.createElement('canvas'), cw = 64, ch = Math.round(cw * LH / CW); page.width = COLS * cw; page.height = ch * SCRIPT.length;
+    const pg = page.getContext('2d'); pg.fillStyle = '#000'; pg.fillRect(0, 0, page.width, page.height); pg.font = `700 ${size * cw / px}px Consolas, Menlo, "Courier New", monospace`; pg.textBaseline = 'middle';
+    SCRIPT.forEach((l, k) => [...l].forEach((c, n) => { const q = tint[k][n] === C.magenta ? [.42, .62, 1] : tint[k][n] === C.teal ? [.3, .85, 1] : [.93, .96, 1]; pg.fillStyle = `rgb(${q.map(v => v * 255 | 0)})`; pg.fillText(c, n * cw, ch * (k + .5)); }));
     // ordre d'écriture : la place de chaque ligne dans le texte entier
     const starts = []; let count = 0; SCRIPT.forEach(l => { starts.push(count - l.search(/\S/)); count += l.trim().length; });
     // le personnage : chaque point garde son os, l'échelle le ramène à TALL de haut
@@ -450,21 +458,34 @@ window.Constellation = (() => {
     const unit = TALL / (hi - lo), skin = i => ({ b: [0, 1, 2].map(k => F.points[i * 3 + k] / U), c: [0, 1, 2].map(k => .06 + .94 * F.colors[i * 4 + k] / 255), bone: F.colors[i * 4 + 3] });
     // ordre de la désintégration, des pieds et des mains vers les cornes (le même calcul est dans le shader FM)
     const order = b => clamp((b[1] - lo) / (hi - lo) - (b[1] < .78 ? Math.max(0, Math.abs(b[0]) - .55) * .7 : 0));
-    const counter = SPEEDS.map(v => { const w = document.createElement('canvas'); w.width = 260; w.height = 110; const x = w.getContext('2d', { willReadFrequently: true }); x.font = '800 104px Inter, Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(v, 130, 60); const d = x.getImageData(0, 0, 260, 110).data, l = []; for (let n = 0; n < 260 * 110; n++) if (d[n * 4 + 3] > 127) l.push([(n % 260 - 130) / 150, (55 - (n / 260 | 0)) / 150]); return l; });
+    const counter = SPEEDS.map(v => { const w = document.createElement('canvas'); w.width = 330; w.height = 110; const x = w.getContext('2d', { willReadFrequently: true }); x.font = '800 104px Inter, Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(v, 165, 60); const d = x.getImageData(0, 0, 330, 110).data, l = []; for (let n = 0; n < 330 * 110; n++) if (d[n * 4 + 3] > 127) l.push([(n % 330 - 165) / 150, (55 - (n / 330 | 0)) / 150]); return l; });
     const info = [], pick = l => l[rnd() * l.length | 0], first = ink.filter(p => p[2] === 0);
-    // une foulée : ph la phase, a l'ampleur, lean le buste penché
-    const stride = (ph, a, lean) => { const w = Math.sin(ph) * a, c = Math.cos(ph); return F.rig([[lean, 0, 0], [.04, Math.sin(ph) * a * .16, 0], [-lean * .8, -Math.sin(ph) * a * .16, 0],
-      [w * .95, 0, -.08], [-.25 - a * 1.05, 0, 0], [0, 0, 0], [-w * .95, 0, .08], [-.25 - a * 1.05, 0, 0], [0, 0, 0],
-      [-w - lean * 1.35, 0, 0], [w - lean * 1.35, 0, 0], [.1 + a * (.25 + 1.1 * Math.max(0, -c)), 0, 0], [a * .2 * c, 0, 0]]); };
-    const hash = n => { const v = Math.sin(n * 127.1 + 3.7) * 43758.5453; return v - Math.floor(v) - .5; }, GONE = 1.9, POSES = 7, YAW = .72, cyaw = Math.cos(YAW), syaw = Math.sin(YAW); let ph = 1.1, dist = 0, last = 0;
-    const bones = new Float32Array(16 * F.count);
+    // Une foulée en poses clés, en degrés : [instant, trot, sprint]. 0 : le pied se pose, .33 : il quitte le sol, puis la jambe revient devant
+    const HIP = [[0, 32, 42], [.13, 18, 20], [.33, -20, -32], [.48, -12, -20], [.67, 28, 50], [.84, 42, 78]], KNEE = [[0, 12, 18], [.13, 22, 24], [.33, 12, 14], [.48, 62, 92], [.67, 84, 120], [.84, 40, 64]], FOOT = [[0, -6, -4], [.13, -13, -10], [.33, 20, 28], [.48, 26, 34], [.67, 10, 14], [.84, -8, -6]];
+    const curve = (keys, f, k) => {   // courbe lisse qui passe par les poses et boucle sans à-coup
+      f -= Math.floor(f); const n = keys.length, at = i => { const q = keys[(i + n) % n]; return [q[0] + Math.floor(i / n), lerp(q[1], q[2], k)]; }; let i = n - 1; while (i > 0 && keys[i][0] > f) i--;
+      const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)], h = c[0] - b[0], x = (f - b[0]) / h, m = (c[1] - a[1]) / (c[0] - a[0]) * h, w = (d[1] - b[1]) / (d[0] - b[0]) * h, x2 = x * x, x3 = x2 * x;
+      return ((2 * x3 - 3 * x2 + 1) * b[1] + (x3 - 2 * x2 + x) * m + (3 * x2 - 2 * x3) * c[1] + (x3 - x2) * w) * Math.PI / 180;
+    };
+    // f : moment de la foulée (0 à 1), e : 0 debout, 1 en course, k : 0 trot, 1 sprint
+    const stride = (f, e, k) => {
+      const root = lerp(.14, .26, k) * e, chest = lerp(.16, .32, k) * e, swing = Math.cos((f - .88) * Math.PI * 2), arm = lerp(.5, 1.02, k) * e, bend = lerp(1.35, 1.6, k) * e, out = .07 * e;
+      return F.rig([[root, -.12 * swing * e, 0], [chest, .3 * swing * e, 0], [-(root + chest) * .8, -.18 * swing * e, 0],
+        [.12 * e - swing * arm, 0, -out], [-bend - swing * .3 * e, 0, 0], [0, 0, 0], [.12 * e + swing * arm, 0, out], [-bend + swing * .3 * e, 0, 0], [0, 0, 0],
+        [-curve(HIP, f + .5, k) * e - root, 0, 0], [-curve(HIP, f, k) * e - root, 0, 0], [curve(KNEE, f, k) * e, 0, 0], [curve(FOOT, f, k) * e, 0, 0]]);
+    };
+    const hash = n => { const v = Math.sin(n * 127.1 + 3.7) * 43758.5453; return v - Math.floor(v) - .5; }, GONE = 1.9, POSES = 7, YAW = 1, cyaw = Math.cos(YAW), syaw = Math.sin(YAW), TILT = .17, ctilt = Math.cos(TILT), stilt = Math.sin(TILT); let ph = .9, dist = 0, last = 0, eye = 0;
+    const bones = new Float32Array(16 * F.count), LEG = { a: 0, bones: new Float32Array(16 * F.count) }, GHOSTS = [2, 4, 6].map(n => ({ n, a: 0, bones: new Float32Array(16 * F.count) }));
+    // la jambe : sa longueur donne la vitesse de la route, sa semelle garde le pied au sol
+    const leg = Array.from({ length: np }, (_, n) => n).filter(n => F.colors[n * 4 + 3] >= 10), soles = leg.filter(n => F.points[n * 3 + 1] / U < lo + .12).slice(0, 40);
+    // position de la semelle dans une pose : point le plus bas, et avance moyenne
+    const under = q => { let y = 1e9, z = 0; for (const n of soles) { const m = q[F.colors[n * 4 + 3]], [a, b, c] = [0, 1, 2].map(k => F.points[n * 3 + k] / U); y = Math.min(y, m[1] * a + m[5] * b + m[9] * c + m[13]); z += (m[2] * a + m[6] * b + m[10] * c + m[14]) / soles.length; } return [y, z]; };
     const s = shape(i => {
       const r = rnd(), o = info[i] = { w: [rnd() - .5, rnd() - .5, rnd() - .5], late: rnd() };
-      if (r < .67) { const p = pick(ink); o.kind = 'text'; o.at = p; o.c = p[3]; o.line = p[2]; o.ord = (starts[p[2]] + (p[0] - X0) / CW) / count; }
-      else if (r < .9) { o.kind = 'hero'; Object.assign(o, skin(rnd() * np | 0)); o.from = pick(first); o.lag = rnd() * POSES | 0; o.go = L.dust + (order(o.b) * .72 + (.25 + rnd() * .5) * .28) * GONE; }
-      else if (r < .925) { o.kind = 'speed'; const u = rnd(); o.at = counter.map(l => l[u * l.length | 0]); o.c = C.white; }
-      else if (r < .955) { o.kind = 'ground'; const n = rnd() * 3 | 0; o.x = (rnd() * 9 | 0) * .8 + rnd() * .42 + n * .27; o.z = (n - 1) * .75; o.c = C.iris; }
-      else if (r < .98) { o.kind = 'wind'; const n = rnd() * 22 | 0; o.x = hash(n * 7 + 1) * 7.2; o.y = FLOOR + .25 + (hash(n * 13 + 5) + .5) * 3; o.z = hash(n * 5 + 2) * 2.4; o.k = rnd(); o.v = 1 + (hash(n * 3) + .5) * .6; o.c = C.teal; }
+      if (r < .5) { const p = pick(ink); o.kind = 'text'; o.at = p; o.c = p[3]; o.line = p[2]; o.ord = (starts[p[2]] + (p[0] - X0) / CW) / count; }
+      else if (r < .73) { o.kind = 'hero'; Object.assign(o, skin(rnd() * np | 0)); o.from = pick(first); o.lag = rnd() * POSES | 0; o.go = L.dust + (order(o.b) * .72 + (.25 + rnd() * .5) * .28) * GONE; }
+      else if (r < .85) { o.kind = 'speed'; const u = rnd(); o.at = counter.map(l => l[u * l.length | 0]); o.c = C.white; }
+      else if (r < .98) { o.kind = 'wind'; const n = rnd() * 26 | 0; o.x = hash(n * 7 + 1) * 7.2; o.y = FLOOR + .25 + (hash(n * 13 + 5) + .5) * 3; o.z = hash(n * 5 + 2) * 3.4; o.k = rnd(); o.v = 1 + (hash(n * 3) + .5) * .6; o.c = C.teal; }
       else if (r < .985) { o.kind = 'caret'; o.b = [(rnd() - .5) * .05, (rnd() - .5) * .36]; o.c = C.white; }
       else { o.kind = 'mark'; const u = rnd(), v = rnd(), q = u + v > 1; o.b = [(q ? 2 - u - v : u + v) * -.17 + .1, ((q ? 1 - u : u) - (q ? 1 - v : v)) * .13]; o.c = C.teal; }
       return [[logo.p[i * 3], logo.p[i * 3 + 1], logo.p[i * 3 + 2]], [logo.c[i * 3], logo.c[i * 3 + 1], logo.c[i * 3 + 2]]];
@@ -472,52 +493,75 @@ window.Constellation = (() => {
     // le logo se vide de haut en bas : ses triangles du haut écrivent les premières lignes
     const home = new Float32Array(M * 3), tone = new Float32Array(M * 3), rank = Array.from({ length: M }, (_, i) => i), high = rank.slice().sort((a, b) => (logo.p[b * 3 + 1] - logo.p[a * 3 + 1]) || a - b);
     rank.sort((a, b) => (info[a].ord ?? info[a].late) - (info[b].ord ?? info[b].late)).forEach((i, n) => { for (let k = 0; k < 3; k++) { s.p[i * 3 + k] = home[i * 3 + k] = logo.p[high[n] * 3 + k]; s.c[i * 3 + k] = tone[i * 3 + k] = logo.c[high[n] * 3 + k]; } });
+    s.page = page;
+    // le chemin : chaque particule a 4 nombres au hasard, et deux extrémités (la tête et la fin de sa traînée)
+    s.path = new Float32Array((small ? 3200 : 9000) * 10); for (let n = 0; n < s.path.length; n += 10) { const q = [rnd(), rnd(), rnd(), rnd()]; s.path.set([...q, 0, ...q, 1], n); }
+    s.way = [syaw, cyaw]; s.tilt = [ctilt, stilt]; s.starts = new Float32Array(starts.map(v => v / count)); s.cols = COLS / count; s.near = 1;
+    { const a = X0 * 1.04, b = -a, h = (lineY(0) + LH / 2) * 1.04 + .1, l = (lineY(SCRIPT.length - 1) - LH / 2) * 1.04 + .1; s.sheet = new Float32Array([a, l, 0, 1, b, l, 1, 1, a, h, 0, 0, b, h, 1, 0]); }
     s.rest = L.dust - .9; s.jit = 1; s.px = 1;
     s.anim = function (time) {
       const t = time % L.end, all = ease(span(t, L.write, L.write + 1.2)) * (1 - ease(span(t, L.back + .3, L.end - .5))); this.px = lerp(1, .52, all); this.jit = lerp(1, .06, all);
-      // la vitesse monte de 20 à chaque tour ; la phase et la distance s'accumulent, donc la course accélère sans à-coup
-      const tick = Math.max(0, Math.min(SPEEDS.length - 1, Math.floor(t - L.loop))), v = t < L.loop ? 0 : lerp(tick ? SPEEDS[tick - 1] : 0, SPEEDS[tick], ease(span((t - L.loop) - tick, 0, .4))), fast = v / 116;
-      const dt = time > last && time - last < .1 ? time - last : 0; last = time; ph += dt * Math.PI * 2 * (v ? .75 + fast * 4.4 : 0); dist += dt * v * .062;
-      const lap = t - L.loop, sub = lap % 1, lineOn = t < L.hero ? -1 : t < L.hum ? 0 : t < L.loop ? 1 : t >= L.dust ? 5 : lap < 1 || sub >= .5 ? 2 : sub < .25 ? 3 : 4, over = L.dust + 2.2;
+      // la vitesse double à chaque tour ; la phase et la distance s'accumulent, donc la course accélère sans à-coup
+      const tick = Math.max(0, Math.min(SPEEDS.length - 1, Math.floor(t - L.loop))), v = t < L.loop ? 0 : lerp(tick ? PACE[tick - 1] : 0, PACE[tick], ease(span((t - L.loop) - tick, 0, .4))), fast = v / 116, gait = span(v, 0, 85), beat = v ? 1.15 + fast * 5.2 : 0, amp = ease(span(t, L.loop, L.loop + .3));
+      // la jambe à la pose, au milieu de l'appui et au départ : la hauteur du corps garde le pied au sol, et la route avance exactement comme lui
+      const steps = t > L.hero && t < L.back + 2 ? [0, .13, .33].map(f => under(stride(f, amp, gait))) : null, rate = steps ? (steps[0][1] - steps[2][1]) * unit / .33 * beat : 0;
+      const dt = time > last && time - last < .1 ? time - last : 0; last = time; ph += dt * beat; dist += dt * rate;
+      const lap = t - L.loop, sub = lap % 1, lineOn = t < L.hero ? -1 : t < L.hum ? 0 : t < L.loop ? 1 : t >= L.dust ? 6 : lap < .3 ? 2 : lap < 1 || (sub >= .5 && tick < SPEEDS.length - 1) ? 3 : sub < .25 ? 4 : 2, over = L.dust + 2.2;
+      // la flèche et la surbrillance glissent vers la ligne lue au lieu d'y sauter
+      eye = dt && t > L.hero ? eye + (lineOn - eye) * (1 - Math.exp(-dt * 13)) : Math.max(0, lineOn);
       const busy = span(t, L.hero - .2, L.hero + .1) * (1 - span(t, over, over + .4)), named = Math.sin(Math.PI * span(t, L.hum, L.hum + .5));
+      const crisp = this.near * (1 - span(t, L.back - .1, L.back + .25)); this.t = t - L.write - .75; this.line = eye; this.busy = busy; this.crisp = crisp;
       // plusieurs instants de la même foulée : à grande vitesse, bras et jambes deviennent une traînée
-      const amp = Math.min(1.15, v ? .42 + fast * .85 : 0) * ease(span(t, L.loop, L.loop + .4)), lean = .04 + fast * .34, blur = Math.max(0, fast - .3) * 2.1, poses = t > L.hero && t < L.back + 2 ? Array.from({ length: POSES }, (_, n) => stride(ph - n / (POSES - 1) * blur, amp, lean)) : null;
-      const bob = Math.abs(Math.cos(ph)) * .07 * amp, hot = span(v, 90, 116) * (1 - span(t, L.dust + 1.4, L.dust + 2)), moving = span(t, L.loop, L.loop + .5) * (1 - span(t, L.dust + 1.3, L.dust + 2.1)), wrap = q => ((q % 7.2) + 7.2) % 7.2 - 3.6;
+      const blur = Math.max(0, fast - .2) * .38, poses = t > L.hero && t < L.back + 2 ? Array.from({ length: POSES }, (_, n) => stride(ph - n / (POSES - 1) * blur, amp, gait)) : null;
+      let bob = 0; if (steps) {
+        const f = (ph % .5 + .5) % .5, [a, b, c] = steps.map(q => (lo - q[0]) * unit), mid = (a + b + c) / 3;
+        if (f < .33) bob = a * (f - .13) * (f - .33) / (.13 * .33) + b * f * (f - .33) / (.13 * -.2) + c * f * (f - .13) / (.33 * .2);
+        else { const x = (f - .33) / .17; bob = lerp(c, a, ease(x)) + 4 * x * (1 - x) * .03 * amp; }
+        bob = lerp(bob, mid, .88);   // le corps glisse à hauteur presque constante, sans sautiller
+      }
+      const hot = span(v, 90, 116) * (1 - span(t, L.dust + 1.4, L.dust + 2)), moving = span(t, L.loop, L.loop + .5) * (1 - span(t, L.dust + 1.3, L.dust + 2.1)), wrap = q => ((q % 7.2) + 7.2) % 7.2 - 3.6;
       // le vrai skin : mêmes os que les triangles, placés au même endroit
       this.show = ease(span(t, L.hero + .85, L.hero + 1.4)) * (t < L.dust ? 1 : 1 - span(t, L.dust, L.dust + GONE)); this.gone = t >= L.dust ? 1 : 0; this.bones = bones; this.low = lo; this.high = hi;
-      if (this.show > 0) poses[0].forEach((q, n) => { for (let k = 0; k < 16; k += 4) { const w = k === 12 ? 1 : 0, X = q[k], Y = q[k + 1], Z = q[k + 2]; bones[n * 16 + k] = ((X * cyaw + Z * syaw) * unit - .1 * w) * 1.04; bones[n * 16 + k + 1] = ((Y - lo * w) * unit + (FLOOR + bob) * w) * 1.04 + .1 * w; bones[n * 16 + k + 2] = (Z * cyaw - X * syaw) * unit * 1.04; bones[n * 16 + k + 3] = w; } });
+      // YAW : direction de la course, TILT : vue un peu d'en haut. Le skin, le chemin et le vent subissent les mêmes, donc ils restent alignés
+      const place = (pose, out, far) => pose.forEach((q, n) => { for (let k = 0; k < 16; k += 4) { const w = k === 12 ? 1 : 0, X = q[k], Y = q[k + 1], Z = q[k + 2], up = (Y - lo * w) * unit + bob * w, deep = (Z * cyaw - X * syaw) * unit - far * cyaw * w; out[n * 16 + k] = ((X * cyaw + Z * syaw) * unit - (.1 + far * syaw) * w) * 1.04; out[n * 16 + k + 1] = (up * ctilt - deep * stilt + FLOOR * w) * 1.04 + .1 * w; out[n * 16 + k + 2] = (up * stilt + deep * ctilt) * 1.04; out[n * 16 + k + 3] = w; } });
+      if (this.show > 0) place(poses[0], bones, 0);
+      // le skin n'a qu'une jambe entière : pendant la course, la gauche en miroir, translucide, fait la foulée opposée
+      this.leg = LEG; LEG.a = GHOST_LEG * this.show && GHOST_LEG * ease(span(t, L.loop - .3, L.loop + .3));
+      if (LEG.a > .01) { place(stride(ph + .5, amp, gait).map((q, n) => { const o = new Float32Array(16); if (n >= 10) { o.set(q); for (let k = 0; k < 16; k += 4) o[k] = -q[k]; } return o; }), LEG.bones, 0); LEG.bones.fill(0, 0, 160); }
+      this.road = ease(span(t, L.hero + .5, L.loop + .3)) * (1 - ease(span(t, L.dust + 1.3, L.back))); if (t < L.hero) dist = 0; this.dist = dist; this.rush = fast; this.smear = Math.min(1.6, rate * .02);
+      // à grande vitesse, des images du skin restent en retard derrière lui
+      const haste = span(fast, .3, 1); this.ghosts = GHOSTS; GHOSTS.forEach((g, k) => { g.a = this.show > .9 || t >= L.dust ? haste * (.2 - k * .055) : 0; g.vis = 1 - span(t, L.dust + (2 - k) * .2, L.dust + (2 - k) * .2 + 1.4); if (g.a > .01) place(poses[g.n], g.bones, haste * haste * (k + 1) * .34); });
       const trail = lerp(1, Math.max(0, fast - .2) * .75, ease(span(t, L.hero + 1, L.hero + 1.4)));
       // le curseur d'écriture suit le dernier caractère posé
-      const typed = clamp((t - L.write - .75) / 1.95) * count; let k = 0; while (k < SCRIPT.length - 1 && typed >= starts[k + 1] + SCRIPT[k + 1].search(/\S/)) k++;
-      const cx = X0 + (typed - starts[k]) * CW + .05, cy = lineY(k), my = lineY(Math.max(0, lineOn)), big = 1.04;
+      const typed = clamp((t - L.write - .75) / TYPE) * count; let k = 0; while (k < SCRIPT.length - 1 && typed >= starts[k + 1] + SCRIPT[k + 1].search(/\S/)) k++;
+      const cx = X0 + (typed - starts[k]) * CW + .05, cy = lineY(k), my = lineY(eye), big = 1.04;
       for (let i = 0; i < M; i++) {
         const o = info[i], j = i * 3, hx = home[j], hy = home[j + 1], hz = home[j + 2]; let x, y, z, glow = 1, white = 0, m, c = o.c;
         const back = ease(span(t, L.back + o.late * .5, L.back + 1.3 + o.late * .3));
         if (o.kind === 'text') {
-          const a = L.write + o.ord * 1.95; m = ease(span(t, a, a + .75)); [x, y] = o.at; z = 0;
+          const a = L.write + o.ord * TYPE; m = ease(span(t, a, a + .75)); [x, y] = o.at; z = 0;
           if (m === 1 && t < a + 1.05) white = 1 - (t - a - .75) / .3;
-          if (busy) { const lit = o.line === lineOn; glow = lerp(1, lit ? 1.15 : .45, busy); if (lit) { white = .55 * busy; z = .1; } }
+          if (busy) { const lit = Math.max(0, 1 - Math.abs(o.line - eye)); glow = lerp(1, lerp(.6, 1.15, lit), busy); white = Math.max(white, .55 * busy * lit); z = .1 * lit; }
+          glow *= 1 - .93 * crisp * clamp((t - a - .75) / .35);
         } else if (o.kind === 'hero') {
-          const e = ease(span(t, L.hero + o.late * .35, L.hero + .75 + o.late * .35)), u = t - o.go; m = ease(span(t, L.write + o.late * 1.95, L.write + .75 + o.late * 1.95));
+          const e = ease(span(t, L.hero + o.late * .35, L.hero + .75 + o.late * .35)), u = t - o.go; m = ease(span(t, L.write + o.late * TYPE, L.write + .75 + o.late * TYPE));
           if (u <= 0 || !o.free) {
             x = o.from[0]; y = o.from[1]; z = 0;
             if (poses) { const q = poses[o.lag][o.bone], [a, b, d] = o.b, px = q[0] * a + q[4] * b + q[8] * d + q[12], py = q[1] * a + q[5] * b + q[9] * d + q[13], pz = q[2] * a + q[6] * b + q[10] * d + q[14];
-              x = lerp(x, (px * cyaw + pz * syaw) * unit - .1, e); y = lerp(y, (py - lo) * unit + FLOOR + bob, e); z = lerp(0, (pz * cyaw - px * syaw) * unit, e) + Math.sin(e * Math.PI) * .6; }
-            o.free = u > 0 ? [x, y, z] : null; glow = e > 0 ? trail : 1 - span(m, .45, 1); white = e > 0 && e < 1 ? .7 * (1 - e) : Math.max(named * .7, hot * .3);
+              const far = o.late * o.late * haste * haste * 2.6; x = lerp(x, (px * cyaw + pz * syaw) * unit - .1 - far * syaw, e); const up = (py - lo) * unit + bob, deep = (pz * cyaw - px * syaw) * unit - far * cyaw; y = lerp(y, up * ctilt - deep * stilt + FLOOR, e); z = lerp(0, up * stilt + deep * ctilt, e) + Math.sin(e * Math.PI) * .6; }
+            o.free = u > 0 ? [x, y, z] : null; glow = e > 0 ? trail * (1 - haste * (.35 + o.late * .5)) : 1 - span(m, .45, 1); white = e > 0 && e < 1 ? .7 * (1 - e) : Math.max(named * .7, hot * .3);
           } else {
             // désintégration : le triangle est arraché et emporté vers l'arrière par la vitesse
             const w = Math.min(u, 1.4), pull = (w * .9 + w * w * 4.2) * (.55 + o.late * .9);
-            x = o.free[0] - pull; y = o.free[1] + Math.sin(w * 5 + o.late * 20) * .16 * w + o.w[1] * w * .9 + w * w * .25; z = o.free[2] + o.w[2] * w * 1.6; glow = 1 - ease(span(u, .3, 1.15)); white = 1 - span(u, 0, .45);
+            x = o.free[0] - pull * syaw; y = o.free[1] + pull * cyaw * stilt + Math.sin(w * 5 + o.late * 20) * .16 * w + o.w[1] * w * .9 + w * w * .25; z = o.free[2] - pull * cyaw * ctilt + o.w[2] * w * 1.6; glow = 1 - ease(span(u, .3, 1.15)); white = 1 - span(u, 0, .45);
           }
         } else if (o.kind === 'speed') {
           const p = o.at[tick], g = span(t, L.loop, L.loop + .3), k = 1 + (1 - span(lap - tick, 0, .3)) * .18, u = Math.max(0, t - L.dust - o.late * 1.2); m = ease(span(t, L.write + o.late, L.write + .8 + o.late));
-          x = 2.05 + p[0] * k - u * u * 4; y = FLOOR + 1.75 + p[1] * k + o.w[1] * u; z = .2; glow = g * (1 - span(u, .1, .8)) + (1 - span(m, .45, 1)); white = 1 - span(lap - tick, 0, .4);
+          x = 2.3 + p[0] * k - u * u * 4; y = FLOOR + 1.75 + p[1] * k + o.w[1] * u; z = .2; glow = g * (1 - span(u, .1, .8)) + (1 - span(m, .45, 1)); white = 1 - span(lap - tick, 0, .4);
           c = [0, 1, 2].map(n => lerp(C.iris[n], C.white[n], fast));
-        } else if (o.kind === 'ground') {
-          m = ease(span(t, L.write + o.late, L.write + .8 + o.late)); x = wrap(o.x - dist); y = FLOOR; z = o.z + o.w[2] * .04; glow = moving * .8 * clamp((3.4 - Math.abs(x)) * 1.2) + (1 - span(m, .45, 1));
         } else if (o.kind === 'wind') {
-          const p = wrap(o.x - dist * o.v); m = ease(span(t, L.write + o.late, L.write + .8 + o.late)); x = p + o.k * (.2 + fast * 1.3); y = o.y; z = o.z; glow = moving * span(v, 24, 116) * .85 * (1 - o.k * .8) * clamp((3.4 - Math.abs(p)) * 1.2) + (1 - span(m, .45, 1));
-        } else if (o.kind === 'caret') { m = ease(span(t, L.write, L.write + .6)); x = cx + o.b[0]; y = cy + o.b[1]; z = .05; white = 1; glow = t > L.write + 2.8 && (t > L.hero || t % .6 > .35) ? 0 : 1; }
+          const p = wrap(o.x - dist * o.v), a = p + o.k * (.2 + fast * fast * 2.6); m = ease(span(t, L.write + o.late, L.write + .8 + o.late)); x = a * syaw + o.z * cyaw; { const up = o.y - FLOOR, deep = a * cyaw - o.z * syaw; y = up * ctilt - deep * stilt + FLOOR; z = up * stilt + deep * ctilt; } glow = moving * span(v, 20, 90) * (1 - o.k * .8) * clamp((3.4 - Math.abs(p)) * 1.2) * clamp((3.5 - a) * 1.2) + (1 - span(m, .45, 1));
+        } else if (o.kind === 'caret') { m = ease(span(t, L.write, L.write + .6)); x = cx + o.b[0]; y = cy + o.b[1]; z = .05; white = 1; glow = t > L.write + TYPE + .85 && (t > L.hero || t % .6 > .35) ? 0 : 1; }
         else { m = ease(span(t, L.write, L.write + .6)); x = X0 - .22 + o.b[0]; y = my + o.b[1]; z = .1; white = .5; glow = m < 1 ? 1 - m : busy; }
         const q = m * (1 - back), arc = Math.sin(q * Math.PI);
         if (back > 0) glow = lerp(glow, 1, back); white *= 1 - back;
@@ -615,7 +659,7 @@ window.Constellation = (() => {
     vortex: { ...base, ...vortex, x: .48, rx: .5, s: .82, spin: -.9, turns: 2 },   // turns : tours en passant à la section suivante, dans le sens de spin (sinon celui de la galaxie). 
     thumb: { ...base, ...thumb, x: -.49, y: 0, s: .98, rx: .04, ry: -.2, turns: 1 },
     ui: { ...base, ...ui, x: .5, rx: .05, ry: .28, turns: 1, dir: 1 },   // dir: 1 = tour dans l'autre sens
-    code: { ...base, ...code, x: -.48, s: .88, rx: .08, ry: -.26 },
+    code: { ...base, ...code, x: -.48, s: .88, rx: .04, ry: -.16, m: 1.3 },
     scatter: { ...base, ...scatter, wob: .3, a: .22, fixed: 1 },
     wave: { ...base, ...avatar, x: .5, y: 0, s: 1.15, av: 1, wave: 1 }
   };
@@ -742,6 +786,45 @@ window.Constellation = (() => {
   void main(){ vec3 p=aV; p.xz=R(uRot.y)*p.xz; p.yz=R(uRot.x)*p.yz; p*=uScale;
     float w=10.-p.z; vec2 s=p.xy*2.2/w; s.x/=uAspect; s+=uOff; gl_Position=vec4(s*w,(w/15.-1.)*w,w); }`;
   const FO = `precision mediump float; void main(){ gl_FragColor=vec4(0.,0.,0.,1.); }`;
+  // Le script Luau en texte net : chaque lettre apparaît quand ses triangles sont posés
+  const VT = `
+  precision highp float; attribute vec4 aS; uniform float uAspect,uScale; uniform vec2 uRot,uOff; varying vec2 vT;
+  mat2 R(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
+  void main(){ vT=aS.zw; vec3 p=vec3(aS.xy,0.); p.xz=R(uRot.y)*p.xz; p.yz=R(uRot.x)*p.yz; p*=uScale;
+    float w=10.-p.z; vec2 s=p.xy*2.2/w; s.x/=uAspect; s+=uOff; gl_Position=vec4(s*w,(w/15.-1.)*w,w); }`;
+  const FT = `
+  precision highp float; varying vec2 vT; uniform sampler2D uTex; uniform float uStart[${SCRIPT.length}]; uniform float uT,uCols,uLine,uBusy,uCrisp;
+  void main(){ float k=floor(vT.y*${SCRIPT.length}.), st=0.; for(int i=0;i<${SCRIPT.length};i++) if(abs(float(i)-k)<.5) st=uStart[i];
+    vec3 c=texture2D(uTex,vT,-.5).rgb; float lit=max(0.,1.-abs(k-uLine)), on=clamp((uT-(st+vT.x*uCols)*${TYPE.toFixed(2)})/.35,0.,1.);
+    c=mix(c,vec3(max(c.r,max(c.g,c.b))),lit*uBusy*.75)*mix(1.,mix(.8,1.,lit),uBusy); gl_FragColor=vec4(c*on*uCrisp,1.); }`;
+  // Le chemin de la section Luau : un courant de particules qui coule sous le skin au rythme de ses foulées
+  const VL = `
+  precision highp float; attribute vec4 aR; attribute float aE; uniform float uAspect,uScale,uDist,uRush,uSmear,uShow,uT,uDot; uniform vec2 uRot,uOff,uWay,uTilt; varying vec4 vC;
+  mat2 R(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
+  void main(){
+    float r2=fract(aR.x*61.7+aR.w*7.3), r3=fract(aR.y*43.1+aR.z*17.9), fly=step(.86,aR.w);
+    float d=uDist*(1.+fly*r2*.35), a=mod(aR.x*8.8-d,8.8)-4.4, w=a+d;
+    // deux tiers des particules suivent des filets qui ondulent, les autres sont libres
+    float k=floor(aR.y*13.), free=step(.66,aR.z);
+    float b=mix((k/12.-.5)*1.9+sin(w*.9+k*1.7)*.09+(r3-.5)*.07,(aR.y+r3-1.)*1.5,free);
+    float y=sin(w*1.3+b*2.4)*.035+fly*(.08+r3*.5)*(.6+.4*sin(uT*1.5+aR.y*40.));
+    // sous le skin le sol s'allume, derrière lui les particules se soulèvent et s'écartent
+    float wake=smoothstep(.1,-.5,a)*exp(a*.75)*exp(-b*b*3.)*uRush; y+=wake*r2*r2*(.5+r3)*1.1; b+=sign(b)*wake*.35*r2;
+    float lit=exp(-(a*a*1.6+b*b*2.2));
+    float len=.03+uSmear*(.35+r2*.9), side=smoothstep(1.45,.55,abs(b)), end=smoothstep(0.,1.9,4.3*uShow-abs(a));
+    a+=aE*len; float z=a*uWay.y-b*uWay.x;
+    vec3 p=vec3(a*uWay.x+b*uWay.y-.1,-3.2+y*uTilt.x-z*uTilt.y,y*uTilt.y+z*uTilt.x)*1.04; p.y+=.1;
+    p.xz=R(uRot.y)*p.xz; p.yz=R(uRot.x)*p.yz; p*=uScale;
+    float q=10.-p.z; vec2 s=p.xy*2.2/q; s.x/=uAspect; s+=uOff; gl_Position=vec4(s*q,(q/15.-1.)*q,q);
+    float big=pow(r3,6.); gl_PointSize=uDot*(10./q)*(1.6+r2*1.8+big*3.2+lit*1.2);
+    vec3 c=mix(mix(vec3(.1,.3,1.),vec3(.2,.72,1.),r2),vec3(.85,.95,1.),max(step(.92,r3),lit*.35));
+    vC=vec4(c*side*end*uShow*(.32+.46*r3+lit*.35),aE);
+  }`;
+  const FL = `precision mediump float; varying vec4 vC; uniform float uLines;
+  void main(){ float k=1.;
+    if(uLines>.5) k=(1.-vC.a)*(1.-vC.a)*uLines*.42;
+    else { if(vC.a>.5) discard; vec2 q=gl_PointCoord*2.-1.; q.y+=.15; k=1.-smoothstep(.35,.62,max(abs(q.x)*.866+q.y*.5,-q.y)); }
+    gl_FragColor=vec4(vC.rgb*k,1.); }`;
   /* Skin et objets : textures, lumière de contour, dissolution en triangles */
   const VM = `
   precision highp float;
@@ -790,7 +873,7 @@ window.Constellation = (() => {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p));
     return { p, loc: k => locs[k] ??= gl.getUniformLocation(p, k) };
   };
-  const dots = program(VS, FS), mesh = program(VM, FM), black = program(VO, FO), glow = program(VQ, FE), blit = program(VQ, FB);
+  const dots = program(VS, FS), mesh = program(VM, FM), black = program(VO, FO), glow = program(VQ, FE), blit = program(VQ, FB), type = program(VT, FT), lane = program(VL, FL);
   let cur; const use = (pr, vao) => { cur = pr; gl.useProgram(pr.p); gl.bindVertexArray(vao); };
   const u1 = (k, v) => gl.uniform1f(cur.loc(k), v), u2 = (k, a, b) => gl.uniform2f(cur.loc(k), a, b);
   const uBones = (m, k = 'uB[0]') => gl.uniformMatrix4fv(cur.loc(k), false, m);
@@ -809,6 +892,14 @@ window.Constellation = (() => {
   const lightTex = gl.createTexture(), lightBuf = gl.createFramebuffer(); let lw = 1, lh = 1;
   const vBlack = gl.createVertexArray(); gl.bindVertexArray(vBlack);
   const bBlack = buf(STAGES.map.solid); { const l = gl.getAttribLocation(black.p, 'aV'); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 3, gl.FLOAT, false, 0, 0); }
+
+  const vType = gl.createVertexArray(); gl.bindVertexArray(vType); buf(STAGES.code.sheet);
+  { const l = gl.getAttribLocation(type.p, 'aS'); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 4, gl.FLOAT, false, 0, 0); }
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, STAGES.code.page); gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.activeTexture(gl.TEXTURE0);
+
+  const vLane = gl.createVertexArray(); gl.bindVertexArray(vLane); buf(STAGES.code.path);
+  [['aR', 4, 0], ['aE', 1, 16]].forEach(([n, k, off]) => { const l = gl.getAttribLocation(lane.p, n); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, k, gl.FLOAT, false, 20, off); });
 
   const vMesh = gl.createVertexArray(); gl.bindVertexArray(vMesh);
   buf(F.verts);
@@ -868,6 +959,7 @@ window.Constellation = (() => {
     for (const x of LIVE) {
       if (A !== x && B !== x) { x.clock = 0; continue; }
       if (state.still) x.clock = x.rest; else if (A === x || e > .75) x.clock += dt; else x.clock = 0;
+      { const q = Math.min(1, Math.max(0, A === x ? 1 - k / .15 : (k - .85) / .15)); x.near = q * q * (3 - 2 * q); }   // part de la section à l'écran
       x.anim(x.clock);
       gl.bindBuffer(gl.ARRAY_BUFFER, x.bp); gl.bufferSubData(gl.ARRAY_BUFFER, 0, x.p);
       gl.bindBuffer(gl.ARRAY_BUFFER, x.bc); gl.bufferSubData(gl.ARRAY_BUFFER, 0, x.c);
@@ -883,7 +975,7 @@ window.Constellation = (() => {
 
     const asp = W / H, mob = W < 900, t = state.still ? 4 : time;
     const ox = s => mob ? 0 : s.x, oy = s => mob && !s.fixed ? .42 : s.y * .1;
-    const sc = s => s.fixed ? 1 : s.s * (mob ? Math.min(.62, asp * (s.av ? .95 : 1.05)) : Math.min(1, asp / 1.65));
+    const sc = s => s.fixed ? 1 : s.s * (mob ? Math.min(.62, asp * (s.av ? .95 : 1.05) * (s.m || 1)) : Math.min(1, asp / 1.65));
     const ry = s => s.ry - (s.fixed ? lk[0] * .06 : lk[0] * .45) + (s.fixed ? 0 : s.spin ? spinT * s.spin + (s.phase || 0) : Math.sin(t * .4) * .12);
     const al = s => s.a * (mob ? .75 : 1);
 
@@ -933,6 +1025,16 @@ window.Constellation = (() => {
     if (seen > 0) {
       gl.disable(gl.BLEND); use(mesh, vMesh); u1('uUnit', 1 / unit); u1('uAspect', asp); u1('uScale', scale); u1('uVis', seen); u2('uOff', ...off); u2('uRot', ...rot);
       uBones(Rn.bones); u1('uOrder', Rn.gone); u2('uSpan', Rn.low, Rn.high); u1('uChrome', 0); gl.uniform4f(cur.loc('uTint'), 0, 0, 0, 0); gl.drawElements(gl.TRIANGLES, F.D.ranges.skin[1], gl.UNSIGNED_SHORT, F.D.ranges.skin[0] * 2);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE); gl.depthMask(false);
+      if (Rn.leg.a > .01) { gl.depthMask(true); gl.colorMask(false, false, false, false); gl.frontFace(gl.CW); u1('uVis', seen); uBones(Rn.leg.bones); const leg = () => gl.drawElements(gl.TRIANGLES, F.D.ranges.skin[1], gl.UNSIGNED_SHORT, F.D.ranges.skin[0] * 2); leg(); gl.colorMask(true, true, true, true); gl.depthMask(false); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); gl.blendColor(0, 0, 0, Rn.leg.a); leg(); gl.frontFace(gl.CCW); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE); }
+      for (const g of Rn.ghosts) if (g.a > .01) { gl.blendColor(0, 0, 0, g.a); u1('uVis', Math.min(1, seen / Math.max(.01, Rn.show)) * g.vis); uBones(g.bones); gl.drawElements(gl.TRIANGLES, F.D.ranges.skin[1], gl.UNSIGNED_SHORT, F.D.ranges.skin[0] * 2); }
+      gl.depthMask(true); gl.blendFunc(gl.ONE, gl.ONE);
+    }
+
+    if ((A === Rn || B === Rn) && Rn.road * Rn.near > .003) {
+      gl.enable(gl.BLEND); gl.depthMask(false); use(lane, vLane); u1('uAspect', asp); u1('uScale', scale); u2('uOff', ...off); u2('uRot', ...rot);
+      u1('uDist', Rn.dist); u1('uRush', Rn.rush); u1('uSmear', Rn.smear); u1('uShow', Rn.road * Rn.near); u1('uT', t % 600); u2('uWay', ...Rn.way); u2('uTilt', ...Rn.tilt); u1('uDot', dpr * Math.max(.8, scale));
+      const n = Rn.path.length / 5; u1('uLines', 0); gl.drawArrays(gl.POINTS, 0, n); u1('uLines', 1); gl.drawArrays(gl.LINES, 0, n); gl.depthMask(true);
     }
 
     // Dès que la map se transforme, ses volumes rétrécissent et laissent passer les triangles
@@ -959,6 +1061,12 @@ window.Constellation = (() => {
     u2('uAv', A.av, B.av); u2('uWob', A.wob, B.wob); u2('uMouse', sm[0], sm[1]);
     u1('uScale', scale); u1('uAlpha', mix(al(A), al(B), e)); u2('uOff', ...off); u2('uRot', ...rot);
     gl.drawArrays(gl.POINTS, 0, N);
+
+    if ((A === Rn || B === Rn) && Rn.crisp > 0 && Rn.t > 0) {
+      gl.disable(gl.DEPTH_TEST); use(type, vType); gl.uniform1i(cur.loc('uTex'), 2); gl.uniform1fv(cur.loc('uStart[0]'), Rn.starts);
+      u1('uAspect', asp); u1('uScale', scale); u2('uOff', ...off); u2('uRot', ...rot); u1('uT', Rn.t); u1('uCols', Rn.cols); u1('uLine', Rn.line); u1('uBusy', Rn.busy); u1('uCrisp', Rn.crisp * state.intro);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.enable(gl.DEPTH_TEST);
+    }
   };
 
   return {
