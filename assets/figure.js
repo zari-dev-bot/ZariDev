@@ -62,6 +62,9 @@ window.Figure = (() => {
     return out;
   };
 
+  // squelette seul : une rotation par os, une matrice par os (la course de la section Luau)
+  const rig = A => { const m = []; BONES.forEach(([p, j], i) => { const q = about(J[j], A[i]); m[i] = p < 0 ? q : mul(m[p], q); }); return m; };
+
   /* ---------- Objets autour du personnage ---------- */
   const small = innerWidth < 900, rnd = (a, b) => a + Math.random() * (b - a);
     const NONE = [0, 0, 0, 0], kx = small ? .82 : 1;
@@ -89,5 +92,5 @@ window.Figure = (() => {
     p.m = mul(T(p.x + p.ox, p.y + p.oy + (p.hold ? Math.sin(t * 1.2 + p.ph) * .18 : 0), p.z), mul(R(...rot), S(p.s)));
   });
 
-  return { D, points, colors, suzanne, pose, props, update, count: BONES.length, verts: bytes(D.verts), index: new Uint16Array(bytes(D.index).buffer) };
+  return { D, points, colors, suzanne, pose, rig, props, update, count: BONES.length, verts: bytes(D.verts), index: new Uint16Array(bytes(D.index).buffer) };
 })();

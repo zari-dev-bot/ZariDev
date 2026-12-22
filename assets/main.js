@@ -48,6 +48,9 @@ $$('.roll').forEach(el => {
 if (K) {
   K.setStages($$('[data-stage]'));
   K.state.still = reduce;
+  // Explosion de la section VFX : l'onde de choc secoue le texte
+  const hit = $('[data-stage="vortex"] .wrap');
+  if (!reduce) K.state.onBoom = () => gsap.timeline().fromTo(hit, { x: 0, y: 0, rotation: 0 }, { x: -26, y: 6, rotation: -.7, duration: .09, delay: .12, ease: 'power2.out' }).to(hit, { x: 0, y: 0, rotation: 0, duration: 1.3, ease: 'elastic.out(1,.28)' });
   if (reduce) K.state.intro = 1; else gsap.to(K.state, { intro: 1, duration: 2.6, ease: 'none', delay: .1 });
   gsap.ticker.add(t => { K.state.vel = lenis ? lenis.velocity : 0; K.frame(t); });
   if (fine && !reduce) {
