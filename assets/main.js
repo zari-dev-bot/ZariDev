@@ -121,7 +121,7 @@ document.fonts.ready.then(() => {
     };
     $$('[data-enter]').forEach(h => {
       const sec = h.closest('section');
-      gsap.timeline({ scrollTrigger: { trigger: h, start: 'top 72%', toggleActions: 'play none none reverse' }, onStart: () => { h.ready = false; }, onComplete: () => { h.ready = true; } })
+      gsap.timeline({ scrollTrigger: { trigger: h, start: () => innerWidth < 900 && h.closest('.skill') ? 'top 92%' : 'top 72%', toggleActions: 'play none none reverse' }, onStart: () => { h.ready = false; }, onComplete: () => { h.ready = true; } })
         .from(splits.get(h), enter[h.dataset.enter])
         .from($$('.body, .level, .see, .actions', sec), { opacity: 0, x: sec.matches('.right') ? 60 : -60, duration: .9, ease: 'expo.out', stagger: .09 }, .35);
     });
@@ -130,7 +130,7 @@ document.fonts.ready.then(() => {
     $$('.level').forEach(l => {
       const max = +l.dataset.level, num = $('b', l), tris = $$('.tris i', l), o = { v: 0 };
       num.textContent = '0 %'; tris.forEach(t => t.classList.remove('on'));
-      gsap.to(o, { v: max, duration: 1.5, ease: 'power2.out', delay: .35, scrollTrigger: { trigger: l, start: 'top 80%', toggleActions: 'play none none reset' },
+      gsap.to(o, { v: max, duration: 1.5, ease: 'power2.out', delay: .35, scrollTrigger: { trigger: l, start: () => innerWidth < 900 ? 'top 95%' : 'top 80%', toggleActions: 'play none none reset' },
         onUpdate: () => { num.textContent = Math.round(o.v) + ' %'; tris.forEach((t, i) => t.classList.toggle('on', i < Math.round(o.v / 5))); } });
     });
   }

@@ -935,8 +935,9 @@ window.Constellation = (() => {
   const frame = time => {
     const dt = Math.min(.05, time - last || .016); last = time;
     // Chaque frontière entre deux sections fait avancer la transformation
-    let target = 0;
-    for (let i = 1; i < stages.length; i++) target += Math.min(1, Math.max(0, (H * .95 - stages[i].el.getBoundingClientRect().top) / (H * .8)));
+    // from, span : début et longueur de la transformation, en hauteurs d'écran. Plus courte sur mobile, où les sections sont plus petites
+    let target = 0; const [from, span] = W < 900 ? [.88, .66] : [.95, .8];
+    for (let i = 1; i < stages.length; i++) target += Math.min(1, Math.max(0, (H * from - stages[i].el.getBoundingClientRect().top) / (H * span)));
     let ia, ib, k;
     if (warp?.go && warp.to < 0) { warp.to = Math.round(target); warp.t0 = time; if (warp.to === warp.from) warp = null; }
     // Pendant un saut, les triangles d'ambiance restent où ils sont, même si la galerie change leur décalage

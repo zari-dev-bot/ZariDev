@@ -154,7 +154,8 @@ footer .up{margin-left:auto}
   .hero .wrap{justify-content:flex-end;padding-bottom:84px}
   .hero-copy{margin-top:24px}.actions{margin-top:24px}
   .reset{left:var(--gutter);right:auto;bottom:18px}
-  .skill{align-items:flex-end;min-height:125vh;padding-bottom:12vh}
+  /* Une compétence tient dans un écran : animation en haut, texte juste en dessous */
+  .skill{align-items:flex-end;min-height:max(92vh,680px);min-height:max(92svh,680px);padding-bottom:40px}
   .col,.right .col{width:100%;margin:0}
   .hero-copy .label{margin-top:0;font-size:12px}
   .tris i{width:13px}.tris i::before{width:10px;height:9px}.level{gap:12px}
