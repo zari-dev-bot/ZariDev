@@ -114,6 +114,15 @@ h3{font-size:clamp(24px,2.4vw,36px);line-height:1.1;letter-spacing:-.03em}
 .lb-bar div{display:flex;gap:24px}
 .lb-bar .ghost{color:var(--ash);transition:color .3s}.lb-bar .ghost:hover{color:#fff}
 
+/* Sans IA, et comment ce site est fait */
+.handmade{max-width:480px;margin-top:14px;font-size:15px;font-weight:400;color:var(--saffron)}
+.how-title{font-size:clamp(36px,5.4vw,72px);font-weight:400;line-height:1.02;letter-spacing:-.035em;text-wrap:balance;max-width:11em;outline:0}
+.contact .how .body{max-width:620px;margin-top:22px;color:var(--mist)}
+.contact .how .body:first-of-type{margin-top:34px}
+.how-back{margin-top:26px;color:var(--ash);transition:color .3s}.how-back:hover{color:#fff}
+.how-fly{position:fixed;z-index:50;margin:0;pointer-events:none;transform-origin:0 0}
+@media (max-width:899px){footer{flex-wrap:wrap;row-gap:4px;column-gap:24px}.contact .how .body{font-size:16px}.how{text-shadow:0 0 10px #000,0 0 22px #000}}
+
 /* Outils */
 .tools{padding:22vh 0;overflow:clip}
 .marquee{display:flex;width:max-content;will-change:transform}
@@ -149,7 +158,7 @@ footer .up{margin-left:auto}
   .col,.right .col{width:100%;margin:0}
   .hero-copy .label{margin-top:0;font-size:12px}
   .tris i{width:13px}.tris i::before{width:10px;height:9px}.level{gap:12px}
-  .contact .wrap{justify-content:flex-end}
+  .contact .wrap{justify-content:flex-end;padding-bottom:140px}
   .contact .up{display:none}
 }
 /* Galerie à faire glisser : mobile et animations réduites */

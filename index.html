@@ -128,6 +128,7 @@ const NIVEAUX = {
       <div class="hero-copy">
         <p class="label">3D / Blender, Mapper, VFX, GFX, UI, Luau, UGC</p>
         <p class="body" data-en="17 years old. Self-taught, curious, ambitious and creative, I love learning on my own, experimenting and bringing my ideas to life.">17 ans. Autodidacte, curieux, ambitieux et créatif, j’aime apprendre par moi-même, expérimenter et donner forme à mes idées.</p>
+        <p class="handmade" data-en="All my creations are made by hand, without AI.">Toutes mes créations sont faites à la main, sans IA.</p>
         <div class="actions">
           <a class="btn" href="#galerie" data-magnet><span data-en="See the gallery">Voir la galerie</span></a>
           <a class="ghost roll" href="#contact" data-en="Contact me">Me contacter</a>
@@ -221,9 +222,17 @@ const NIVEAUX = {
     <div class="wrap">
       <h2 class="display" data-near data-enter="jump" data-en="Let’s talk">Discutons</h2>
       <p class="body" data-en="Available for collaborations or one-off projects. The easiest way to reach me:">Dispo pour des collaborations ou des projets ponctuels. Le plus simple pour me joindre :</p>
+      <div class="how" id="how" hidden>
+        <h2 class="how-title" id="howTitle" tabindex="-1" data-en="How was this site made?">Comment ce site est fait ?</h2>
+        <p class="body" data-en="This website was coded with the help of an AI (Claude). My creations, on the other hand, are made by hand: everything you see in the gallery comes from Roblox Studio, Blender and my own work.">Ce site a été codé avec l’aide d’une IA (Claude). Mes créations, elles, sont faites à la main : tout ce que tu vois dans la galerie sort de Roblox Studio, de Blender et de mon travail.</p>
+        <p class="body" data-en="Why? My field is Roblox, not the web. Learning HTML, CSS and JavaScript just for a portfolio would have taken me weeks that I’d rather spend creating.">Pourquoi ? Mon domaine, c’est Roblox, pas le web. Apprendre le HTML, le CSS et le JavaScript juste pour un portfolio m’aurait pris des semaines que je préfère passer à créer.</p>
+        <p class="body" data-en="I came up with the ideas, the style and the texts, and checked every detail. The AI wrote the code.">J’ai apporté les idées, le style et les textes, et j’ai validé chaque détail. L’IA a écrit le code.</p>
+        <button class="ghost roll how-back" id="howClose" type="button" data-en="Back">Retour</button>
+      </div>
       <div class="actions"><a class="btn" href="https://discord.com/users/940952549157138502" target="_blank" rel="noopener" data-magnet><span>Discord</span></a><a class="ghost roll" href="mailto:zaridevcontact@gmail.com">Email</a></div>
       <footer>
         <a class="ghost roll" href="https://www.roblox.com/fr/users/2235875771/profile" target="_blank" rel="noopener">Roblox</a><a class="ghost roll" href="https://www.tiktok.com/@zari.dev" target="_blank" rel="noopener">TikTok</a><a class="ghost roll" href="https://guns.lol/0zari" target="_blank" rel="noopener">Guns.lol</a>
+        <button class="ghost roll how-link" id="howOpen" type="button" aria-expanded="false" aria-controls="how" data-en="How was this site made?">Comment ce site est fait ?</button>
         <a class="ghost roll up" href="#top" data-en="Back to top">Retour en haut</a>
       </footer>
     </div>
@@ -252,5 +261,6 @@ const NIVEAUX = {
 <script src="assets/constellation.js"></script>
 <script src="assets/gallery.js"></script>
 <script src="assets/main.js"></script>
+<script src="assets/how.js"></script>
 </body>
 </html>
