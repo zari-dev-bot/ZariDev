@@ -44,6 +44,34 @@ $$('.roll').forEach(el => {
   el.innerHTML = [...text].map((c, i) => `<span class="r" aria-hidden="true"><i style="--i:${i}" data-c="${c}">${c}</i></span>`).join('');
 });
 
+/* ---------- Logo : au clic, le Z finit de se désintégrer puis se reforme ---------- */
+if (!reduce) {
+  const svg = $('.logo svg'), body = $('g > path', svg), bits = $('.e', svg), facets = svg.lastElementChild;
+  const make = (tag, at) => { const el = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in at) el.setAttribute(k, at[k]); return el; };
+  // Le Z plein, découpé en bandes de triangles : [points du haut, hauteur, points du bas, hauteur]
+  const box = make('g', { stroke: body.parentNode.getAttribute('fill'), 'stroke-width': .5, opacity: 0 });
+  [[[3, 15, 28, 42], 8, [3, 17, 32, 48], 21], [[27, 37.5, 48], 21, [15, 27, 39], 32], [[15, 27, 39], 32, [3, 16.5, 30], 43], [[3, 16, 30, 44], 43, [3, 18, 34, 50], 56]].forEach(([p, y, q, z]) => {
+    for (let i = 0; i < p.length - 1; i++) for (const t of [[p[i], y, p[i + 1], y, q[i], z], [p[i + 1], y, q[i + 1], z, q[i], z]]) box.append(make('path', { d: `M${t.join(' ')}z` }));
+  });
+  body.after(box);
+  // Les éclats déjà détachés sont emballés, pour garder leur mouvement au survol
+  const loose = $$('path', bits).map(p => { const g = make('g', {}); p.replaceWith(g); g.append(p); return g; });
+  const mid = el => { const b = el.getBBox(); return b.x + b.width / 2; };
+  const all = [...loose, ...box.children].map(el => [el, mid(el)]).sort((a, b) => b[1] - a[1]).map(a => a[0]), n = all.length;
+  const R = gsap.utils.random; let tl;
+  $('.logo').addEventListener('click', () => {
+    if (tl?.isActive()) return;
+    tl = gsap.timeline()
+      .set(box, { opacity: 1 }).set(body, { opacity: 0 }).to(facets, { opacity: 0, duration: .2 }, 0)
+      // Départ : de la droite vers la gauche, dans le sens des éclats
+      .to(all, { x: () => R(38, 95), y: () => R(-34, 16), rotation: () => R(-120, 120), scale: () => R(.15, .45), opacity: 0, transformOrigin: '50% 50%', duration: .95, ease: 'power2.in', stagger: .5 / n }, 0)
+      // Retour : de la gauche vers la droite
+      .to(all.slice().reverse(), { x: 0, y: 0, rotation: 0, scale: 1, opacity: 1, duration: 1.1, ease: 'power3.out', stagger: .55 / n }, '+=.2')
+      .to(facets, { opacity: .16, duration: .4 }, '-=.4')
+      .set(body, { opacity: 1 }).set(box, { opacity: 0 });
+  });
+}
+
 /* ---------- Constellation ---------- */
 if (K) {
   K.setStages($$('[data-stage]'));

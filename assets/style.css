@@ -29,8 +29,10 @@ main{position:relative;z-index:1;overflow-x:clip}
 .nav{position:fixed;inset:0 0 auto;z-index:20;display:flex;justify-content:space-between;align-items:center;padding:24px var(--gutter);transition:transform .6s var(--out)}
 .nav.hidden:not(:focus-within){transform:translateY(-110%)}
 .logo{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:400;letter-spacing:-.02em}
-.logo svg{width:24px;transition:transform .8s var(--out)}
-.logo:hover svg{transform:rotate(120deg)}
+.logo svg{width:36px;overflow:visible}
+.logo .e path{transition:transform .8s var(--out)}
+/* Survol : les éclats du Z s'envolent */
+.logo:hover .e path{transform:translate(5px,-5px)}.logo:hover .e path:nth-child(even){transform:translate(11px,-3px)}
 .nav nav{display:flex;gap:clamp(18px,3vw,36px)}
 .nav nav a{font-size:14px;font-weight:600;letter-spacing:.025em;text-transform:uppercase;color:var(--ash);padding:10px 0}
 .nav nav a:hover,.nav nav a.active{color:var(--white)}
