@@ -12,10 +12,22 @@ if (!reduce) {
   gsap.ticker.add(t => lenis.raf(t * 1000));
   gsap.ticker.lagSmoothing(0);
 }
+let jumping = false, nextJump = null;
 const goTo = y => {
+  if (jumping) { nextJump = y; return; }              // clic pendant un saut : on y va juste après
   lenis?.resize();                                  // clic juste après le chargement : la hauteur de page doit être à jour
   if (typeof y !== 'number') y = (y.closest('.pin-spacer') || y).getBoundingClientRect().top + scrollY;
-  lenis ? lenis.scrollTo(y, { duration: 1.6, easing: t => 1 - Math.pow(1 - t, 4) }) : scrollTo(0, y);
+  if (!lenis) return scrollTo(0, y);
+  const from = lenis.scroll, d = Math.abs(y - from) / innerHeight, smooth = t => -(Math.cos(Math.PI * t) - 1) / 2;
+  if (d <= 2.5) return lenis.scrollTo(y, { duration: 1 + d * .35, easing: smooth });
+  // Loin : le texte s'efface, les particules se transforment directement en la forme d'arrivée, le nouveau texte apparaît
+  const page = $('main'); jumping = true; K?.hold();
+  gsap.to(page, { opacity: 0, duration: .35, ease: 'sine.in', overwrite: true, onComplete: () => {
+    K?.warp(1.5);
+    lenis.scrollTo(y, { immediate: true, force: true });
+    gsap.to(page, { opacity: 1, duration: .9, delay: .45, ease: 'sine.out' });
+    gsap.delayedCall(1.6, () => { jumping = false; if (nextJump !== null) { const n = nextJump; nextJump = null; goTo(n); } });
+  } });
 };
 
 document.addEventListener('click', e => {

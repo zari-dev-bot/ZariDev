@@ -173,15 +173,15 @@ window.Constellation = (() => {
   precision highp float;
   attribute vec3 aA,aB,aCA,aCB; attribute vec4 aR; attribute float aP;
   uniform float uT,uMix,uIntro,uBreak,uPulse,uPx,uAspect,uScale,uDrift,uVis,uFall,uWind;
-  uniform mat4 uB[13];
+  uniform mat4 uB[13],uB2[13];   // pose du skin au départ, pose du skin à l'arrivée
   uniform vec2 uAv,uRot,uMouse,uOff,uWob;
   varying vec3 vC; varying float vA,vRot,vSize;
   mat2 R(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
-  vec3 body(vec3 p){ return (uB[int(aP+.5)]*vec4(p,1.)).xyz+(aR.yzw-.5)*uBreak*uBreak*.8; }
+  vec3 body(mat4 m,vec3 p){ return (m*vec4(p,1.)).xyz+(aR.yzw-.5)*uBreak*uBreak*.8; }
   void main(){
     bool amb=aP<-.5;
     vec3 a=aA,b=aB;
-    if(!amb){ if(uAv.x>.5)a=body(a); if(uAv.y>.5)b=body(b); }
+    if(!amb){ int j=int(aP+.5); if(uAv.x>.5)a=body(uB[j],a); if(uAv.y>.5)b=body(uB2[j],b); }
     a.y+=sin(a.x*.7+uT)*cos(a.z*.6+uT*.8)*uWob.x; b.y+=sin(b.x*.7+uT)*cos(b.z*.6+uT*.8)*uWob.y;
     float t=clamp(uMix*1.7-aR.x*.7,0.,1.); t=t*t*(3.-2.*t);
     vec3 p=mix(a,b,t);
@@ -272,7 +272,7 @@ window.Constellation = (() => {
   const dots = program(VS, FS), mesh = program(VM, FM);
   let cur; const use = (pr, vao) => { cur = pr; gl.useProgram(pr.p); gl.bindVertexArray(vao); };
   const u1 = (k, v) => gl.uniform1f(cur.loc(k), v), u2 = (k, a, b) => gl.uniform2f(cur.loc(k), a, b);
-  const uBones = m => gl.uniformMatrix4fv(cur.loc('uB[0]'), false, m);
+  const uBones = (m, k = 'uB[0]') => gl.uniformMatrix4fv(cur.loc(k), false, m);
   gl.blendFunc(gl.ONE, gl.ONE); gl.clearColor(0, 0, 0, 1); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
 
   const buf = data => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; };
@@ -303,7 +303,7 @@ window.Constellation = (() => {
   addEventListener('resize', resize); resize();
 
   const state = { intro: 0, break: 0, pulse: 0, drift: 0, mouse: [9, 9], look: [0, 0], vel: 0, still: false };
-  let stages = [], p = 0, fall = 0, walk = 0, last = 0, seg = -1, spinT = 0, wrapN = 0, wrapSeg = -1, wasRest = true;
+  let stages = [], p = 0, fall = 0, walk = 0, last = 0, seg = -1, spinT = 0, wrapN = 0, wrapSeg = -1, wasRest = true, warp = null, drift = 0, driftOff = 0;
   const sm = [9, 9], lk = [0, 0], mix = (a, b, t) => a + (b - a) * t;
 
   const frame = time => {
@@ -311,9 +311,22 @@ window.Constellation = (() => {
     // Chaque frontière entre deux sections fait avancer la transformation
     let target = 0;
     for (let i = 1; i < stages.length; i++) target += Math.min(1, Math.max(0, (H * .95 - stages[i].el.getBoundingClientRect().top) / (H * .8)));
-    p = state.still ? Math.round(target) : mix(p, target, 1 - Math.exp(-dt * 7));
-    const i = Math.min(stages.length - 2, Math.floor(p + 1e-4)), k = Math.min(1, Math.max(0, p - i)), e = k * k * (3 - 2 * k);
-    const A = STAGES[stages[i].name], B = STAGES[stages[i + 1].name];
+    let ia, ib, k;
+    if (warp?.go && warp.to < 0) { warp.to = Math.round(target); warp.t0 = time; if (warp.to === warp.from) warp = null; }
+    // Pendant un saut, les triangles d'ambiance restent où ils sont, même si la galerie change leur décalage
+    if (warp) driftOff = drift - state.drift; else drift = state.drift + driftOff;
+    const jump = warp && warp.to >= 0;
+    if (jump) {
+      // Saut d'un lien : les particules passent directement de la forme de départ à celle d'arrivée
+      k = Math.min(1, (time - warp.t0) / warp.dur); ia = warp.from; ib = warp.to;
+      if (k >= 1) { p = warp.to; warp = null; }
+    } else {
+      // Avant un saut, la forme en cours finit de se poser ; sinon elle suit le scroll
+      p = state.still ? Math.round(target) : warp ? mix(p, warp.from, 1 - Math.exp(-dt * 14)) : mix(p, target, 1 - Math.exp(-dt * 7));
+      ia = Math.min(stages.length - 2, Math.floor(p + 1e-4)); ib = ia + 1; k = Math.min(1, Math.max(0, p - ia));
+    }
+    const i = ia * 64 + ib, e = k * k * (3 - 2 * k);
+    const A = STAGES[stages[ia].name], B = STAGES[stages[ib].name];
     if (seg !== i) { gl.bindVertexArray(vDots); seg = i; bind('aA', A.bp, 3); bind('aB', B.bp, 3); bind('aCA', A.bc, 3); bind('aCB', B.bc, 3); }
 
     // Plus on défile vite, plus la chute accélère
@@ -332,13 +345,15 @@ window.Constellation = (() => {
 
     // Le vrai skin apparaît quand les triangles l'ont formé, et se dissout en quittant la section
     const st = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
-    const vis = !ready ? 0 : Math.min(st((state.intro - .62) / .38), A.av ? 1 - st(k / .34) : B.av ? st((k - .62) / .38) : 0);
-    const bones = A.av || B.av ? F.pose(t, (A.av ? A : B).wave, 1 + walk * 1.6, state.break, lk) : null;
+    const vis = !ready ? 0 : Math.min(st((state.intro - .62) / .38), Math.max(A.av ? 1 - st(k / .34) : 0, B.av ? st((k - .62) / .38) : 0));
+    const pose = s => s.av ? F.pose(t, s.wave, 1 + walk * 1.6, state.break, lk).slice() : null, bA = pose(A), bB = pose(B);
+    // De l'accueil au contact, le skin est des deux côtés : chacun garde sa pose
+    const [body, bones] = A.av && (!B.av || k < .5) ? [A, bA] : [B, bB];
     const scale = mix(sc(A), sc(B), e), off = [mix(ox(A), ox(B), e), mix(oy(A), oy(B), e)], rot = [mix(A.rx, B.rx, e) - lk[1] * .12, 0];
     // Rotation entre deux sections : le plus court chemin plus les tours voulus (turns), jamais le cumul depuis l'ouverture de la page
     let rA = ry(A); const rB = ry(B), TAU = Math.PI * 2;
     // On choisit le nombre de tours entiers le plus proche de turns, dans le sens où la forme tourne déjà
-    const want = A.turns && A !== B ? (B.spin ? Math.sign(B.spin) : A.spin ? Math.sign(A.spin) : A.dir || -1) * A.turns * TAU : 0;
+    const want = A.turns && A !== B && !jump ? (B.spin ? Math.sign(B.spin) : A.spin ? Math.sign(A.spin) : A.dir || -1) * A.turns * TAU : 0;
     const rest = k < 1e-3 || k > 1 - 1e-3;
     const enter = !rest && (wrapSeg !== i || wasRest);
     if (wrapSeg !== i || rest) wrapN = Math.round((want - (rB - rA)) / TAU);
@@ -356,7 +371,7 @@ window.Constellation = (() => {
       gl.disable(gl.BLEND); use(mesh, vMesh);
       u1('uUnit', 1 / unit); u1('uAspect', asp); u1('uScale', scale); u1('uVis', vis); u2('uOff', ...off); u2('uRot', ...rot);
       uBones(bones); u1('uChrome', 0); tint([0, 0, 0, 0]); part(F.D.ranges.skin);
-      if (A.fall) {
+      if (body.fall) {
         const un = 10 / 2.2 / scale;
         F.update(state.still ? 0 : dt, t, 1 + walk * 6, [(sm[0] - off[0]) * asp * un, (sm[1] - off[1]) * un]);
         u2('uRot', -lk[1] * .06, -lk[0] * .1);
@@ -365,9 +380,9 @@ window.Constellation = (() => {
     }
 
     gl.depthMask(false); gl.enable(gl.BLEND); use(dots, vDots);
-    if (bones) uBones(bones);
+    if (bA) uBones(bA); if (bB) uBones(bB, 'uB2[0]');
     u1('uT', t); u1('uMix', k); u1('uIntro', state.intro); u1('uBreak', state.break); u1('uPulse', state.pulse); u1('uPx', dpr); u1('uLine', dpr);
-    u1('uAspect', asp); u1('uDrift', state.drift); u1('uVis', vis); u1('uFall', fall); u1('uWind', A.fall || B.fall ? 1 : .3);
+    u1('uAspect', asp); u1('uDrift', drift); u1('uVis', vis); u1('uFall', fall); u1('uWind', A.av && B.av ? mix(A.fall ? 1 : .3, B.fall ? 1 : .3, e) : A.fall || B.fall ? 1 : .3);
     u2('uAv', A.av, B.av); u2('uWob', A.wob, B.wob); u2('uMouse', sm[0], sm[1]);
     u1('uScale', scale); u1('uAlpha', mix(al(A), al(B), e)); u2('uOff', ...off); u2('uRot', ...rot);
     gl.drawArrays(gl.POINTS, 0, N);
@@ -377,6 +392,9 @@ window.Constellation = (() => {
     state, frame,
     setStages: els => { stages = els.map(el => ({ el, name: el.dataset.stage })); },
     stage: () => stages[Math.round(p)]?.name,
+    // Saut d'un lien : hold() pose la forme en cours, warp() la transforme en celle de la section où l'on vient d'arriver
+    hold: () => { if (!state.still) warp = { from: Math.round(p), to: -1 }; },
+    warp: dur => { if (warp) { warp.go = true; warp.dur = dur; } },
     center: () => [W < 900 ? .5 : .75, W < 900 ? .3 : .5]
   };
 })();
