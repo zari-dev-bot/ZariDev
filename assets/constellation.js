@@ -623,6 +623,7 @@ window.Constellation = (() => {
       // la jambe à la pose, au milieu de l'appui et au départ : la hauteur du corps garde le pied au sol, et la route avance exactement comme lui
       const steps = t > L.hero && t < L.back + 2 ? [0, .13, .33].map(f => under(stride(f, amp, gait))) : null, rate = steps ? (steps[0][1] - steps[2][1]) * unit / .33 * beat : 0;
       const dt = time > last && time - last < .1 ? time - last : 0; last = time; ph += dt * beat; dist += dt * rate;
+      this.stride = v ? ph : 0;   // pour le bruit des pas
       const lap = t - L.loop, sub = lap % 1, lineOn = t < L.hero ? -1 : t < L.hum ? 0 : t < L.loop ? 1 : t >= L.dust ? 6 : lap < .3 ? 2 : lap < 1 || (sub >= .5 && tick < SPEEDS.length - 1) ? 3 : sub < .25 ? 4 : 2, over = L.dust + 2.2;
       // la flèche et la surbrillance glissent vers la ligne lue au lieu d'y sauter
       eye = dt && t > L.hero ? eye + (lineOn - eye) * (1 - Math.exp(-dt * 13)) : Math.max(0, lineOn);
@@ -723,6 +724,7 @@ window.Constellation = (() => {
     const solid = list.filter(b => !b.hub && !b.wet && b.s[2] > .04);
     s.solid = new Float32Array(solid.flatMap(b => TRI.flatMap(n => [...CORNERS[n], ...b.at, ...b.s, ...b.top, b.t, b.dy])));   // 13 nombres par sommet
     s.end = BUILT + HOLD; s.loop = LOOP;
+    s.marks = list.map(b => [b.t + .6, b.wet ? 'water' : b.skin ? 'tile' : 'block', Math.cbrt(b.s[0] * b.s[1] * b.s[2]), b.at[0] / 3]);   // instant où chaque pièce touche le sol, pour le son
     s.rest = BUILT + 1; return s;
   })();
   const scatter = shape(() => [scatterPoint(), any()]);
@@ -1004,6 +1006,15 @@ window.Constellation = (() => {
   const NONE = `#version 300 es
   precision mediump float; out vec4 o; void main(){ o=vec4(0.); }`;
   const LIVE = Object.values(STAGES).filter(s => s.anim);
+  // Partition des sons (voir sound.js) : pour chaque animation, sa durée puis [instant, son, réglages]. Tout vient des durées ci-dessus, donc le son suit si on les change
+  const SCORE = {
+    cube: [STEP * EDITS.length, EDITS.map((e, n) => [n * STEP + .02, !e.sel ? 'none' : 'xyz'.includes(e.sel) ? 'slice' : e.ball === 1 ? 'round' : EDITS[n - 1].ball ? 'square' : e.sel === 'all' ? 'tuck' : 'pull', n])],
+    map: [map.loop, [...map.marks, [BUILT - .3, 'chord'], [map.end, 'sink']]],
+    vortex: [CYCLE, [[BOOM, 'boom'], ...Array.from({ length: 9 }, (_, n) => [BOOM + .12 + n / 9, 'spark', n])]],
+    thumb: [G.end, [[G.pen, 'pen', G.ants - .1 - G.pen], [G.ants, 'pick'], [G.paint, 'brush', G.back - .25 - G.paint, 1], [G.back, 'brush', G.type - .2 - G.back, .6], [G.type, 'keys', G.scale - .15 - G.type, TITLES.map(w => w.length)], [G.scale + .15, 'grow', G.done - G.scale - .25], [G.done, 'chord'], [G.open, 'layers', 1], [G.shut, 'layers', -1], [G.shine, 'glint'], [G.wipe, 'sink']]],
+    ui: [U.end, [...Array.from({ length: 10 }, (_, n) => [U.wire + .1 + n * .16, 'part', n]), [U.style, 'paint'], ...[-.1, .9, 1.8].map((d, n) => [U.hover + d, 'over', n]), [U.buy + .1, 'pick'], [U.pay + .15, 'coin'], [U.xp, 'level'], [U.grab, 'pick'], [U.grab + .1, 'fold', U.phone - U.grab, -1], [U.back, 'fold', U.wide - U.back, 1], [U.wide, 'pick'], [U.out, 'sink']]],
+    code: [L.end, [[L.write + .75, 'keys', TYPE, [17]], [L.hero, 'line', 0], [L.hum, 'line', 1], ...SPEEDS.map((_, n) => [L.loop + n, 'faster', n, SPEEDS.length - 1]), [L.dust, 'dust'], [L.back, 'rebuild']]]
+  }, scene = {};
   for (const x of LIVE) x.calc = program(CALC(x.gpu.n) + x.gpu.glsl, NONE, x.gpu.free ? ['oP', 'oC', 'oF'] : ['oP', 'oC'], gl.SEPARATE_ATTRIBS);
   for (const [p, pair] of made) if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error([gl.getProgramInfoLog(p), ...pair.map(x => gl.getShaderInfoLog(x))].join(' '));
   let cur; const use = (pr, vao) => { cur = pr; gl.useProgram(pr.p); gl.bindVertexArray(vao); };
@@ -1103,10 +1114,11 @@ window.Constellation = (() => {
       const m = state.grab, fit = Math.min(1, .45 + asp * .4); since += dt; step = dt;
       if (m && phase !== 1) { if (!phase) { held = 0; c[0] = m[0] * asp; c[1] = m[1]; if (!me.live) ev = 1; } phase = 1; me.live = true; }
       if (!m && phase === 1) { phase = 2; close = 0; }
-      if (!me.live) return;
+      if (!me.live) { state.charge = -1; return; }
       move[0] = move[1] = 0; if (m) { move[0] = m[0] * asp - c[0]; move[1] = m[1] - c[1]; c[0] += move[0]; c[1] += move[1]; }
       if (phase === 1) held += dt;
       eff = phase ? Math.pow(Math.min(1, held / HOLE.full), .75) : 0; pop = 1 - Math.pow(1 - Math.min(1, held / .4), 3); spin += dt * (1 + eff * .4);
+      state.charge = phase === 1 ? eff : -1;   // suivi par le son
       let squash = 1; if (phase === 2) { close += dt; squash = Math.max(0, 1 - close / .14); }   // il s'effondre juste avant d'exploser
       size = phase ? mix(HOLE.size[0], HOLE.size[1], Math.pow(eff, .7)) * fit * pop * squash * squash : 0;
       if (phase === 2 && close >= .14) {
@@ -1182,7 +1194,8 @@ window.Constellation = (() => {
       run(x, x.anim(x.clock), live);
     }
 
-    { const x = k < .5 ? ia : ib; zone = STAGES[stages[x].name].anim ? stages[x].name : ''; }
+    { const x = k < .5 ? ia : ib; zone = STAGES[stages[x].name].anim ? stages[x].name : '';
+      const s = STAGES[zone]; state.scene = s ? Object.assign(scene, { name: zone, t: s.clock, near: s.near, x: W < 900 ? 0 : s.x, load: s.hush ? -1 : s.load || -1, stride: s.stride || 0 }) : null; }
 
     // Plus on défile vite, plus la chute accélère
     const spd = Math.min(1, Math.abs(state.vel) / 22);
@@ -1298,9 +1311,9 @@ window.Constellation = (() => {
   };
 
   return {
-    state, frame,
+    state, frame, score: SCORE,
     setStages: els => { stages = els.map(el => ({ el, name: el.dataset.stage })); },
-    stage: () => stages[Math.round(p)]?.name,
+    stage: () => stages[Math.round(p)]?.name, index: () => Math.round(p),
     // Saut d'un lien : hold() pose la forme en cours, warp() la transforme en celle de la section où l'on vient d'arriver
     hold: () => { if (!state.still) warp = { from: Math.round(p), to: -1 }; },
     warp: dur => { if (warp) { warp.go = true; warp.dur = dur; } },

@@ -48,12 +48,15 @@ window.Gallery = (() => {
     return el('article', { className: 'panel item' }, el('div', { className: 'drift' }, b, el('div', { className: 'meta' }, el('h3', { textContent: name(d) }), el('p', { textContent: [d.categorie, d.outil].filter(Boolean).join(', ') }))));
   };
 
+  // Un petit cran sonore à chaque création qui passe
+  let notch = 0; const click = n => { if (n === notch) return; notch = n; window.Sound?.panel(0); };
+  sec.addEventListener('scroll', () => { if (sec.classList.contains('swipe')) click(Math.round(sec.scrollLeft / (items[0]?.offsetWidth + 20 || 300))); }, { passive: true });
   const scroll = () => {
     const mm = gsap.matchMedia();
     mm.add('(min-width: 900px) and (prefers-reduced-motion: no-preference)', () => {
       const dist = () => Math.max(1, track.scrollWidth - document.documentElement.clientWidth);
       const slide = gsap.to(track, { x: () => -dist(), ease: 'none', scrollTrigger: {
-        trigger: sec, pin: true, start: 'top top', end: () => '+=' + dist(), scrub: true, invalidateOnRefresh: true, onUpdate: s => { if (o.K) o.K.state.drift = -s.progress * 8; }
+        trigger: sec, pin: true, start: 'top top', end: () => '+=' + dist(), scrub: true, invalidateOnRefresh: true, onUpdate: s => { if (o.K) o.K.state.drift = -s.progress * 8; click(Math.round(s.progress * items.length)); }
       } });
       const ac = new AbortController();
       items.forEach((p, i) => {
