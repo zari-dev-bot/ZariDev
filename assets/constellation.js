@@ -1,43 +1,61 @@
 /* Constellation : un seul nuage de triangles qui change de forme au scroll. */
 window.Constellation = (() => {
   const canvas = document.getElementById('constellation');
-  const F = window.Figure, gl = F && canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
+  const F = window.Figure, gl = F && canvas.getContext('webgl2', { antialias: innerWidth >= 900 || devicePixelRatio < 2, alpha: false, powerPreference: 'high-performance' });
   if (!gl) return null;
 
   const small = innerWidth < 900;
-  const N = 11000;                           // autant de triangles sur téléphone que sur PC
+  const N = 11000;                           // au maximum : power en retire si l'appareil ralentit
   const AMB = Math.round(N * .05);           // triangles d'ambiance, toujours dispersés
   const M = N - AMB;
   // live : triangles animés, hop : 2 = chaque forme est recalculée en deux fois. Réglés par power
-  let live = M, hop = 1, turn = 0;
+  let live = small ? Math.round(M * .45) : M, hop = 1, turn = 0;
 
   /* ---------- Puissance de l'appareil ---------- */
-  // Tant que l'image est fluide, on ne touche à rien. Si elle ralentit, on regarde qui en est la cause :
-  // le calcul des formes (CALC : passes, part des triangles) ou le dessin (DRAW : netteté). Dès qu'il y a de la marge, on remonte.
+  // Priorité à la fluidité : si des images sautent, on retire des triangles ; si tout est fluide, on en remet.
+  // Chaque section garde son propre réglage, car certaines formes sont bien plus lourdes que d'autres.
+  // Si c'est le calcul des formes qui ralentit, on baisse la section. Sinon c'est le dessin : on descend DRAW (part des triangles, netteté).
   const power = (() => {
-    const CALC = [[1, 1], [2, 1], [2, .85], [2, .7], [2, .58], [2, .48]], DRAW = [1, .75, .6], GOAL = 1000 / 60;
-    const mid = a => a.sort((x, y) => x - y)[a.length >> 1], heavy = n => CALC[n][1] / CALC[n][0];
-    let c = 0, d = 0, times = [], costs = [], sum = 0, beat = GOAL, late = 0, calm = 0, calmD = 0, waitC = 4, waitD = 12, trial = null;
-    const me = { hop: 1, share: 1, sharp: 1, fps: 0, cost: 0 };
+    const START = small ? .45 : 1, MIN = .3, GOAL = 1000 / 60, DRAW = [[1, 1], [.75, .9], [.55, .75], [.42, .65], [.3, .55]];
+    const mid = a => a.sort((x, y) => x - y)[a.length >> 1], zones = {};
+    let d = 0, times = [], costs = [], sum = 0, beat = GOAL, late = 0, calmD = 0, waitD = 8, probe = false, settle = false, trial = null, zone = '';
+    const me = { hop: 1, share: START, sharp: 1, fps: 0, cost: 0, zones };
     const clear = () => { times = []; costs = []; sum = 0; };
-    // ms : temps réel depuis l'image précédente, cost : temps passé à calculer les formes
-    me.tick = (ms, cost) => {
-      if (!(ms > 0) || ms > 250) return clear();   // onglet en pause : on oublie
-      times.push(ms); costs.push(cost); if ((sum += ms) < 600 || times.length < 10) return;
-      const t = mid(times), load = mid(costs); clear(); me.fps = Math.round(1000 / t); me.cost = +load.toFixed(1);
-      beat = Math.max(GOAL, Math.min(beat, t));
-      if (trial && t < trial.t * .93) trial = null;   // la netteté était bien en cause
-      if (t > beat * 1.25) {
-        calm = calmD = 0; if (++late < 2 && t < beat * 2 && !trial) return;
-        if (load > beat * .35 && c < CALC.length - 1) { c++; waitC = Math.min(64, waitC * 2); trial = null; }
-        else if (d < DRAW.length - 1) { trial ??= { t, d }; d++; waitD *= 3; }
-        else if (trial) { d = trial.d; beat = t; trial = null; }   // moins net sans être plus rapide : c'est l'écran qui est limité (économie d'énergie), on rend la netteté
-      } else {
-        late = 0; trial = null;
-        if (c && load && load * heavy(c - 1) / heavy(c) < beat * .35) { if (++calm >= waitC) { c--; calm = 0; } } else calm = 0;
-        if (d && ++calmD >= waitD) { d--; calmD = 0; }
+    // Section jamais vue : si une autre a déjà ralenti, on part directement aussi bas qu'elle
+    const first = name => name ? Math.min(START, ...Object.values(zones).filter(z => z.slow).map(z => z.share)) : START;
+    // ms : temps réel depuis l'image précédente, cost : temps passé à calculer les formes, name : forme à l'écran
+    me.tick = (ms, cost, name) => {
+      const z = zones[name] ??= { share: first(name), hop: 1, cap: 1e9, slow: 0, calm: 0 };
+      if (name !== zone) { zone = name; late = 0; settle = true; clear(); }
+      else if (!(ms > 0) || ms > 250) clear();   // onglet en pause : on oublie
+      else {
+        times.push(ms); costs.push(cost); sum += ms;
+        if (sum >= 300 && times.length >= 6) judge(z);
       }
-      [me.hop, me.share] = CALC[c]; me.sharp = DRAW[d];
+      me.hop = z.hop; me.share = Math.min(z.share, DRAW[d][0]); me.sharp = DRAW[d][1];
+    };
+    const judge = z => {
+      const n = times.length, avg = (sum - Math.max(...times)) / (n - 1), load = mid(costs), half = mid(times);   // une saccade isolée ne compte pas
+      beat = Math.max(GOAL, Math.min(beat, half)); const lost = times.filter(x => x > beat * 1.5).length / n;
+      clear(); if (settle) { settle = false; return; }   // on vient de baisser : le temps que ça se voie
+      me.fps = Math.round(1000 / avg); me.cost = +load.toFixed(1);
+      if (trial && avg < trial.avg * .9) trial = null;   // il y a du mieux : on était sur la bonne piste
+      if (avg > beat * 1.15 || lost > .15) {
+        z.calm = calmD = 0; if (++late < 2 && avg < beat * 1.5 && !trial) return;
+        settle = true; trial ??= { avg, d, z, share: z.share, hop: z.hop };
+        if (load > beat * .3 && (z.share > MIN || z.hop < 2)) {
+          z.cap = load * .85; z.slow++;
+          if (z.share > MIN) z.share = Math.max(MIN, Math.min(z.share, DRAW[d][0]) * Math.min(.85, Math.max(.5, beat / avg))); else z.hop = 2;
+        } else if (d < DRAW.length - 1) { d++; if (probe) waitD = Math.min(400, waitD * 3); probe = false; }
+        else if (trial.avg <= avg * 1.1) { d = trial.d; trial.z.share = trial.share; trial.z.hop = trial.hop; trial.z.cap = 1e9; beat = avg; trial = null; }   // rien n'y fait : c'est l'écran qui est limité (économie d'énergie), on rend tout
+      } else {
+        late = 0; trial = null; z.cap *= 1 + .004 / Math.max(1, z.slow);
+        if (++z.calm >= 2) {
+          if (z.hop > 1) { if (load * 2 < z.cap) { z.hop = 1; z.calm = 0; } }
+          else if (z.share < 1 && z.share <= DRAW[d][0] && load * 1.18 < Math.min(z.cap, small ? beat * .6 : 1e9)) { z.share = Math.min(1, z.share * 1.18); z.calm = 0; }
+        }
+        if (d && ++calmD >= waitD) { d--; calmD = 0; probe = true; }
+      }
     };
     return me;
   })();
@@ -1000,12 +1018,15 @@ window.Constellation = (() => {
   img.src = F.D.atlas;
 
   let wide = 24;   // largeur du décor flottant : resserrée quand l'écran est en hauteur, sinon les trois quarts sont hors écran
-  let W, H, dpr, sharp = 1;
+  const state = { power, intro: 0, break: 0, pulse: 0, drift: 0, mouse: [9, 9], look: [0, 0], vel: 0, still: false, grab: null };
+  let W, H, VH, dpr, sharp = 1;   // H : hauteur du dessin (barre d'adresse repliée), VH : hauteur visible
   const resize = () => {
-    dpr = Math.max(Math.min(devicePixelRatio || 1, 2) * sharp, .75); W = innerWidth; H = innerHeight;
+    const d = Math.max(Math.min(devicePixelRatio || 1, 2) * sharp, .75), h = canvas.clientHeight || innerHeight; VH = innerHeight;
+    if (W === innerWidth && H === h && dpr === d) return;   // la barre d'adresse du téléphone bouge : rien à refaire
+    dpr = d; W = innerWidth; H = h; state.tall = H;
     canvas.width = W * dpr; canvas.height = H * dpr; gl.viewport(0, 0, canvas.width, canvas.height);
     wide = small && W < H ? 13 : 24;
-    const q = small ? .55 : Math.min(.7, 1000 / W); lw = Math.ceil(W * q); lh = Math.ceil(H * q);
+    const q = small ? .5 * sharp : Math.min(.7, 1000 / W); lw = Math.ceil(W * q); lh = Math.ceil(H * q);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, lightTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, lw, lh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
@@ -1013,9 +1034,8 @@ window.Constellation = (() => {
   };
   addEventListener('resize', resize); resize();
 
-  const state = { power, intro: 0, break: 0, pulse: 0, drift: 0, mouse: [9, 9], look: [0, 0], vel: 0, still: false, grab: null };
   let stages = [], p = 0, fall = 0, walk = 0, last = 0, seg = -1, spinT = 0, wrapN = 0, wrapSeg = -1, wasRest = true, boomed = false, warp = null, drift = 0, driftOff = 0;
-  const LIVE = Object.values(STAGES).filter(s => s.anim); LIVE.forEach(s => { s.clock = s.idle = 0; }); let cost = 0, stamp = 0;
+  const LIVE = Object.values(STAGES).filter(s => s.anim); LIVE.forEach(s => { s.clock = s.idle = 0; }); let cost = 0, stamp = 0, zone = '';
   const sm = [9, 9], lk = [0, 0], mix = (a, b, t) => a + (b - a) * t;
 
   /* ---------- Appui long dans le vide : un mini trou noir avale les triangles du site, puis souffle tout quand on relâche ---------- */
@@ -1044,19 +1064,23 @@ window.Constellation = (() => {
       me.blow = since < 4 ? (1 - Math.exp(-since * 3.2)) * (1 - ss(.9, 3, since)) * force : 0;
     };
     const read = () => { gl.bindBuffer(gl.ARRAY_BUFFER, state2[turn]); [['aS', 4, 0], ['aG', 3, 16]].forEach(([n, k, o]) => { const l = gl.getAttribLocation(dots.p, n); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, k, gl.FLOAT, false, 28, o); }); gl.bindBuffer(gl.ARRAY_BUFFER, null); };
+    // Les triangles animés gardés par power, puis ceux d'ambiance, rangés à la fin des tampons
+    const both = out => { for (const [from, n] of [[0, live], [M, AMB]]) {
+      if (out) { gl.bindBufferRange(gl.TRANSFORM_FEEDBACK_BUFFER, 0, out, from * 28, n * 28); gl.beginTransformFeedback(gl.POINTS); }
+      gl.drawArrays(gl.POINTS, from, n); if (out) gl.endTransformFeedback();
+    } };
     // Dessine tous les triangles ; le nouvel état de chacun est écrit en même temps dans l'autre tampon
     me.points = asp => {
       read(); u4('uSim', step, ev === 2 ? force : eff, ev, me.live ? 1 : 0); u4('uHole', c[0], c[1], size, spin); u2('uMove', ...move); u1('uFront', phase ? 1 : 0);
-      if (!me.live) { gl.drawArrays(gl.POINTS, 0, N); return; }
-      gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, tf); gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, state2[1 - turn]);
-      gl.beginTransformFeedback(gl.POINTS); gl.drawArrays(gl.POINTS, 0, N); gl.endTransformFeedback();
+      if (!me.live) return both();
+      gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, tf); both(state2[1 - turn]);
       gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null); gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null); turn = 1 - turn; ev = 0;
       const flash = since < 1.8 ? since : -1;
       if (size || flash >= 0) {
         gl.disable(gl.DEPTH_TEST); use(hole, vQuad[2]); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
         u1('uAspect', asp); u1('uSize', size); u1('uGlow', pop); u2('uAt', c[0] / asp, c[1]); u1('uB', flash); u1('uForce', force); u2('uFrom', me.at[0] / asp, me.at[1]);
         gl.drawArrays(gl.TRIANGLES, 0, 3); gl.blendFunc(gl.ONE, gl.ONE);
-        if (phase) { use(dots, vDots); read(); u4('uSim', 0, eff, 0, 1); u2('uMove', 0, 0); u1('uFront', 2); gl.drawArrays(gl.POINTS, 0, N); }   // l'avant du disque passe devant le trou
+        if (phase) { use(dots, vDots); read(); u4('uSim', 0, eff, 0, 1); u2('uMove', 0, 0); u1('uFront', 2); both(); }   // l'avant du disque passe devant le trou
         gl.enable(gl.DEPTH_TEST);
       }
     };
@@ -1065,16 +1089,17 @@ window.Constellation = (() => {
 
   const frame = time => {
     const dt = Math.min(.05, time - last || .016); last = time;
-    const now = performance.now(); if (state.intro >= 1 && !state.still) power.tick(now - stamp, cost); stamp = now;
+    const now = performance.now(); if (state.intro >= 1 && !state.still) power.tick(now - stamp, cost, zone); stamp = now;
     if (sharp !== power.sharp) { sharp = power.sharp; resize(); }
     hop = power.hop;
-    { const goal = Math.round(M * power.share), was = live; live += Math.max(-90, Math.min(90, goal - live)); if (live !== was) for (const x of LIVE) { if (live < was) x.c.fill(0, live * 3, M * 3); x.idle = 0; } }   // peu à peu, sans que ça se voie
+    // Le nombre de triangles glisse vers le réglage, sans que ça se voie. Pendant le trou noir il ne peut que baisser
+    { const goal = Math.round(M * power.share), was = live; live += Math.max(-300, Math.min(pit.live ? 0 : 60, goal - live)); if (live > was) for (const x of LIVE) x.idle = 0; }
     // Chaque frontière entre deux sections fait avancer la transformation
     // from, span : début et longueur de la transformation, en hauteurs d'écran. Plus courte sur mobile, où les sections sont plus petites
     let target = 0; const [from, span] = W < 900 ? [.88, .66] : [.95, .8];
     for (let i = 1; i < stages.length; i++) {
       const late = W < 900 && stages[i - 1].name === 'code' ? .11 : 0;   // sur mobile, le script Luau reste net plus longtemps avant de se décomposer
-      target += Math.min(1, Math.max(0, (H * (from - late) - stages[i].el.getBoundingClientRect().top) / (H * (span - late * .6))));
+      target += Math.min(1, Math.max(0, (VH * (from - late) - stages[i].el.getBoundingClientRect().top) / (VH * (span - late * .6))));
     }
     let ia, ib, k;
     if (warp?.go && warp.to < 0) { warp.to = Math.round(target); warp.t0 = time; if (warp.to === warp.from) warp = null; }
@@ -1095,6 +1120,7 @@ window.Constellation = (() => {
     if (seg !== i) { gl.bindVertexArray(vDots); seg = i; bind('aA', A.bp, 3); bind('aB', B.bp, 3); bind('aCA', A.bc, 3); bind('aCB', B.bc, 3); }
 
     // Le cube se modèle, la map se construit, la galaxie explose : chacun repart du début à chaque arrivée sur sa section
+    if (small && A !== B && A.anim && B.anim && e > .75) hop = 2;   // deux formes animées à la fois : chacune une image sur deux, pour ne pas doubler le calcul
     const began = performance.now(); turn = hop > 1 ? 1 - turn : 0;
     for (const x of LIVE) {
       if (A !== x && B !== x) { x.clock = x.idle = 0; continue; }
@@ -1102,11 +1128,11 @@ window.Constellation = (() => {
       { const q = Math.min(1, Math.max(0, A === x ? 1 - k / .15 : (k - .85) / .15)); x.near = q * q * (3 - 2 * q); }   // part de la section à l'écran
       if (x.clock) x.idle = 0; else if (++x.idle > 2) continue;   // forme encore à l'arrêt : déjà calculée
       x.anim(x.clock);
-      gl.bindBuffer(gl.ARRAY_BUFFER, x.bp); gl.bufferSubData(gl.ARRAY_BUFFER, 0, x.p);
-      gl.bindBuffer(gl.ARRAY_BUFFER, x.bc); gl.bufferSubData(gl.ARRAY_BUFFER, 0, x.c);
+      gl.bindBuffer(gl.ARRAY_BUFFER, x.bp); gl.bufferSubData(gl.ARRAY_BUFFER, 0, x.p, 0, live * 3);
+      gl.bindBuffer(gl.ARRAY_BUFFER, x.bc); gl.bufferSubData(gl.ARRAY_BUFFER, 0, x.c, 0, live * 3);
     }
 
-    cost = A.anim || B.anim ? performance.now() - began : 0;
+    cost = A.anim || B.anim ? performance.now() - began : 0; { const x = k < .5 ? ia : ib; zone = STAGES[stages[x].name].anim ? stages[x].name : ''; }
 
     // Plus on défile vite, plus la chute accélère
     const spd = Math.min(1, Math.abs(state.vel) / 22);
@@ -1119,7 +1145,7 @@ window.Constellation = (() => {
     const asp = W / H, mob = W < 900, t = state.still ? 4 : time;
     pit.step(dt, asp); const left = 1 - pit.eat, blow = pit.blow;
     // Script Luau sur mobile : le plus large possible, toujours sous le menu (72 px) et au-dessus du titre
-    const page = Math.min(W * 1.18, (Math.max(H, 680) - 285) / .885, (H - 80) / .885, 620);
+    const page = Math.min(W * 1.18, (Math.max(VH, 680) - 285) / .885, (VH - 80) / .885, 620);
     const ox = s => mob ? 0 : s.x, oy = s => mob && !s.fixed ? s === STAGES.code ? 1 - 2 * (76 + page * .423) / H : .42 : s.y * .1;
     const sc = s => s.fixed ? 1 : mob && s === STAGES.code ? page / H : s.s * (mob ? Math.min(.62, asp * (s.av ? .95 : 1.05) * (s.m || 1)) : Math.min(1, asp / 1.65));
     const ry = s => s.ry - (s.fixed ? lk[0] * .06 : lk[0] * .45) + (s.fixed ? 0 : s.spin ? spinT * s.spin + (s.phase || 0) : Math.sin(t * .4) * .12);
@@ -1186,7 +1212,7 @@ window.Constellation = (() => {
     if ((A === Rn || B === Rn) && Rn.road * Rn.near > .003) {
       gl.enable(gl.BLEND); gl.depthMask(false); use(lane, vLane); u1('uAspect', asp); u1('uScale', scale); u2('uOff', ...offR); u2('uRot', ...rot);
       u1('uDist', Rn.dist); u1('uRush', Rn.rush); u1('uSmear', Rn.smear); u1('uShow', Rn.road * Rn.near * left); u1('uT', t % 600); u2('uWay', ...Rn.way); u2('uTilt', ...Rn.tilt); u1('uDot', dpr * Math.max(.8, scale));
-      const n = Rn.path.length / 5; u1('uLines', 0); gl.drawArrays(gl.POINTS, 0, n); u1('uLines', 1); gl.drawArrays(gl.LINES, 0, n); gl.depthMask(true);
+      const n = Math.round(Rn.path.length / 10 * live / M) * 2; u1('uLines', 0); gl.drawArrays(gl.POINTS, 0, n); u1('uLines', 1); gl.drawArrays(gl.LINES, 0, n); gl.depthMask(true);
     }
 
     // Dès que la map se transforme, ses volumes rétrécissent et laissent passer les triangles
@@ -1208,10 +1234,10 @@ window.Constellation = (() => {
     gl.depthMask(false); gl.enable(gl.BLEND); use(dots, vDots);
     gl.uniform4f(cur.loc('uBlow'), off[0] * asp * 4.55, off[1] * 4.55, Math.max(0, blast), blast > 0 ? lum * (1 - st((blast - 3) / 2)) : 0);
     if (bA) uBones(bA); if (bB) uBones(bB, 'uB2[0]');
-    u1('uT', t); u1('uMix', k); u1('uIntro', state.intro); u1('uBreak', state.break); u1('uPulse', state.pulse + (A.kick || 0) * (1 - e) + (B.kick || 0) * e); u1('uPx', dpr * mix(A.px || 1, B.px || 1, e)); u1('uJit', mix(A.jit ?? 1, B.jit ?? 1, e)); u1('uLine', dpr);
+    u1('uT', t); u1('uMix', k); u1('uIntro', state.intro); u1('uBreak', state.break); u1('uPulse', state.pulse + (A.kick || 0) * (1 - e) + (B.kick || 0) * e); u1('uPx', dpr * mix(A.px || 1, B.px || 1, e) * Math.pow(M / live, .25)); u1('uJit', mix(A.jit ?? 1, B.jit ?? 1, e)); u1('uLine', dpr);
     u1('uAspect', asp); u1('uDrift', drift); u1('uWide', wide); u1('uVis', vis); u1('uFall', fall); u1('uWind', A.av && B.av ? mix(A.fall ? 1 : .3, B.fall ? 1 : .3, e) : A.fall || B.fall ? 1 : .3);
     u2('uAv', A.av, B.av); u2('uWob', A.wob, B.wob); u2('uMouse', sm[0], sm[1]);
-    u1('uScale', scale); u1('uAlpha', mix(al(A), al(B), e)); u1('uLift', Math.min(2.6, Math.max(1, .75 / mix(al(A), al(B), e)))); u2('uOff', ...off); u2('uRot', ...rot);
+    u1('uScale', scale); u1('uAlpha', mix(al(A), al(B), e) * Math.pow(M / live, .2)); u1('uLift', Math.min(2.6, Math.max(1, .75 / mix(al(A), al(B), e)))); u2('uOff', ...off); u2('uRot', ...rot);
     pit.points(asp);
 
     if ((A === Rn || B === Rn) && Rn.crisp > 0 && Rn.t > 0) {

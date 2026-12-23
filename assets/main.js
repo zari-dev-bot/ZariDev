@@ -99,7 +99,7 @@ $('#reset').addEventListener('click', breakAvatar);
 // Appui long dans le vide : un mini trou noir s'ouvre sous la souris ou le doigt, et explose quand on relâche (voir HOLE dans constellation.js)
 let gathered = false;   // vrai si le clic qui arrive est la fin d'un appui long
 if (K && !reduce) {
-  const root = document.documentElement, at = e => [e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2];
+  const root = document.documentElement, at = e => [e.clientX / innerWidth * 2 - 1, 1 - e.clientY / K.state.tall * 2];
   let id = null, spot, timer;
   const drop = () => { clearTimeout(timer); id = null; K.state.grab = null; root.classList.remove('hold'); };
   addEventListener('pointerdown', e => {
@@ -130,7 +130,7 @@ document.fonts.ready.then(() => {
     if (['avatar', 'wave'].includes(K.stage())) {
       breaking?.kill(); breaking = gsap.timeline().to(K.state, { break: .35 + f * 1.15, duration: 1.1, ease: 'expo.out' }).to(K.state, { break: 0, duration: 1.7, ease: 'power3.inOut' }, '+=.2');
     }
-    const cx = (nx + 1) / 2 * innerWidth, cy = (1 - ny) / 2 * innerHeight, all = [];
+    const cx = (nx + 1) / 2 * innerWidth, cy = (1 - ny) / 2 * K.state.tall, all = [];
     splits.forEach((chars, h) => { const r = h.getBoundingClientRect(); if (r.bottom > 0 && r.top < innerHeight) chars.forEach(c => all.push([c, 1])); });
     $$('.logo, .nav nav a, .hero-copy > *, .reset, #manifesto > *, .skill .col > :not(h2), .intro p, .shot, .meta, .filters > *, .marquee li, .contact .wrap > p, .contact .actions > *, footer > *, #how > *').forEach(e => all.push([e, 0]));
     // On mesure tout, puis on anime tout
