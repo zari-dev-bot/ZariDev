@@ -5,9 +5,11 @@ window.Constellation = (() => {
   if (!gl) return null;
 
   const small = innerWidth < 900;
-  const N = small ? 5200 : 11000;
+  const N = 11000;                           // autant de triangles sur téléphone que sur PC
   const AMB = Math.round(N * .05);           // triangles d'ambiance, toujours dispersés
   const M = N - AMB;
+  // Si le téléphone peine : une forme animée est recalculée en deux fois (hop), puis avec moins de triangles (live)
+  let live = M, hop = 1, turn = 0;
   const rnd = Math.random, sgn = () => rnd() < .5 ? -1 : 1;
 
   const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
@@ -90,7 +92,7 @@ window.Constellation = (() => {
       const n = Math.floor(t / STEP) % keys.length, q = (t / STEP) % 1, now = keys[n], from = keys[(n || keys.length) - 1];
       const g = Math.min(1, q / .8), e = now.ball !== from.ball ? g * g * (3 - 2 * g) : 1 - Math.pow(1 - Math.min(1, q / .6), 4), S = mixS(from, now, e), lit = Math.min(1, q * 8) * (1 - Math.max(0, q - .55) / .45), at = [0, 0, 0];
       const tool = '012345'.includes(now.sel) && now.sel ? now.sel >> 1 : 'xyz'.indexOf(now.sel || '-');   // axe utilisé par la modification en cours
-      for (let i = 0; i < M; i++) {
+      for (let i = turn; i < live; i += hop) {
         const o = info[i], j = i * 3; let x, sel = 0;
         let glow = 1;
         if (o.g) { x = o.g; glow = (1 - S.ball) * (tool === o.axis ? .5 + .5 * lit : .5); }   // les flèches restent au centre, seul l'axe utilisé s'allume
@@ -133,7 +135,7 @@ window.Constellation = (() => {
     vortex.anim = function (time) {
       const t = time % CYCLE, b = t - BOOM, beat = Math.floor(t * 9);
       this.kick = b > 0 ? Math.exp(-b * 3.5) * 2.2 : 0; this.load = b > 0 ? 0 : Math.pow(clamp((t - CALM) / CHARGE), 2); this.blast = b; this.hush = b > 0 ? 0 : ease(clamp((t - CALM - CHARGE) / HUSH));
-      for (let i = 0; i < M; i++) {
+      for (let i = turn; i < live; i += hop) {
         const o = info[i], j = i * 3, me = stars[i], tone = me.c, [x0, y0, z0, shine, a0] = star(me, time); let x = x0, y = y0, z = z0, white = 0, glow = shine;
         if (b < 0) {
           if (t > CALM) {
@@ -294,7 +296,7 @@ window.Constellation = (() => {
       const brush = t > G.paint - .2 && t < G.back - .1 ? .38 : t >= G.back - .1 && t < G.type - .15 ? .55 : 0, caret = t >= G.type - .15 && t < G.scale;
       const Q = lerp(.73, .8, opened), ox = lerp(-.49, -.3, opened), oy = lerp(-.27, -.1, opened);
       const ay = opened * (.27 + Math.sin((t - G.open) * 1.2) * .1), ax = opened * .16, cy = Math.cos(ay), sy = Math.sin(ay), cx = Math.cos(ax), sx = Math.sin(ax);
-      for (let i = 0; i < M; i++) {
+      for (let i = turn; i < live; i += hop) {
         const o = info[i], j = i * 3; let [x, y, z] = o.at, glow = 1, white = 0;
         if (o.kind === 'ui') {
           glow = o.key === 'win' ? .75 : .55;
@@ -400,7 +402,7 @@ window.Constellation = (() => {
       let cur = stops[0][1]; for (let n = 0; n < stops.length; n++) if (t >= stops[n][0]) { const b = stops[n + 1], e = b ? ease(span(t, stops[n][0], b[0])) : 0; cur = b ? [lerp(stops[n][1][0], b[1][0], e), lerp(stops[n][1][1], b[1][1], e)] : corner; }
       const seen = span(t, U.hover - .7, U.hover - .3) * (1 - span(t, U.phone, U.phone + .3) + span(t, U.back - .4, U.back - .1)) * (1 - span(t, U.wide, U.wide + .4));
       const over = [[U.hover + 1.75, U.grab - .5], [U.hover + .85, U.hover + 1.65], [U.hover - .15, U.hover + .75]].map(([a, b]) => ease(span(t, a, a + .3)) * (1 - ease(span(t, b, b + .35))));
-      for (let i = 0; i < M; i++) {
+      for (let i = turn; i < live; i += hop) {
         const o = info[i], p = o.p, j = i * 3, b = o.b, [px, py, w, h] = p.at; let x, y, z = 0, glow = p.g, white = 0, st = 1;
         if (p.kind === 'cursor') { x = cur[0] + b[0]; y = cur[1] + b[1]; z = .5; glow = clamp(seen); white = 1; }
         else if (p.kind === 'coin') {
@@ -535,7 +537,7 @@ window.Constellation = (() => {
       // le curseur d'écriture suit le dernier caractère posé
       const typed = clamp((t - L.write - .75) / TYPE) * count; let k = 0; while (k < SCRIPT.length - 1 && typed >= starts[k + 1] + SCRIPT[k + 1].search(/\S/)) k++;
       const cx = X0 + (typed - starts[k]) * CW + .05, cy = lineY(k), my = lineY(eye), big = 1.04;
-      for (let i = 0; i < M; i++) {
+      for (let i = turn; i < live; i += hop) {
         const o = info[i], j = i * 3, hx = home[j], hy = home[j + 1], hz = home[j + 2]; let x, y, z, glow = 1, white = 0, m, c = o.c;
         const back = ease(span(t, L.back + o.late * .5, L.back + 1.3 + o.late * .3));
         if (o.kind === 'text') {
@@ -619,7 +621,7 @@ window.Constellation = (() => {
     const clamp = x => x < 0 ? 0 : x > 1 ? 1 : x, ease = x => x * x * (3 - 2 * x), LOOP = BUILT + HOLD + 2.2;
     s.anim = time => {
       const t = time % LOOP, off = BUILT + HOLD;
-      for (let i = 0; i < M; i++) {
+      for (let i = turn; i < live; i += hop) {
         const { b, home, c, late, leave, q } = info[i], j = i * 3, d = t - b.t;
         // les triangles quittent le plan, forment la pièce en l'air, puis elle tombe à sa place ; à la fin tout redescend sur le plan
         const back = 1 - ease(clamp((t - off - leave - (BUILT - b.t) * .07) / .8)), form = ease(clamp((d - late) / .26)) * back, f = clamp((d - .34) / .26), y0 = b.dy * (1 - f * f);
@@ -669,7 +671,7 @@ window.Constellation = (() => {
   precision highp float;
   attribute vec3 aA,aB,aCA,aCB; attribute vec4 aR; attribute float aP;
   attribute vec4 aS; attribute vec3 aG; varying vec4 oS; varying vec3 oG;   // physique du trou noir : position et vitesse à l'écran ; mode, âge, lumière
-  uniform float uT,uMix,uIntro,uBreak,uPulse,uPx,uAspect,uScale,uDrift,uVis,uFall,uWind,uJit,uLift,uFront; uniform vec4 uHole,uSim; uniform vec2 uMove; uniform vec4 uBlow;   // centre de l'explosion, temps, force
+  uniform float uT,uMix,uIntro,uBreak,uPulse,uPx,uAspect,uScale,uDrift,uVis,uFall,uWind,uJit,uLift,uFront,uWide; uniform vec4 uHole,uSim; uniform vec2 uMove; uniform vec4 uBlow;   // centre de l'explosion, temps, force
   uniform mat4 uB[13],uB2[13];   // pose du skin au départ, pose du skin à l'arrivée
   uniform vec2 uAv,uRot,uMouse,uOff,uWob;
   varying vec3 vC; varying float vA,vRot,vSize;
@@ -696,7 +698,7 @@ window.Constellation = (() => {
     if(!amb){
       p*=1.+uPulse*.1*sin(length(p)*3.-uT*9.);
       p.xz=R(uRot.y)*p.xz; p.yz=R(uRot.x)*p.yz; p*=uScale;
-    } else { p.x=mod(p.x+uDrift*(.4+aR.x)+12.,24.)-12.; p.y=mod(p.y+uFall*(.5+aR.z)+7.,14.)-7.+sin(uT*.2+aR.x*9.)*.4;
+    } else { p.x=mod(p.x+uDrift*(.4+aR.x)+uWide*.5,uWide)-uWide*.5; p.y=mod(p.y+uFall*(.5+aR.z)+7.,14.)-7.+sin(uT*.2+aR.x*9.)*.4;
       if(uBlow.w>0.){ vec2 o=p.xy-uBlow.xy; float l=length(o)+.01; p.xy+=o/l*uBlow.w*exp(-uBlow.z*1.1)*3.2*smoothstep(0.,2.5,uBlow.z*16.-l); } }
     float w=10.-p.z;
     vec2 s=p.xy*2.2/w; s.x/=uAspect; if(!amb)s+=uOff;
@@ -965,10 +967,12 @@ window.Constellation = (() => {
   };
   img.src = F.D.atlas;
 
+  let wide = 24;   // largeur du décor flottant : resserrée quand l'écran est en hauteur, sinon les trois quarts sont hors écran
   let W, H, dpr, sharp = 2, slow = 0, seen60 = 0;   // sharp : netteté maximale, baissée toute seule si le téléphone rame
   const resize = () => {
     dpr = Math.min(devicePixelRatio || 1, sharp); W = innerWidth; H = innerHeight;
     canvas.width = W * dpr; canvas.height = H * dpr; gl.viewport(0, 0, canvas.width, canvas.height);
+    wide = small && W < H ? 13 : 24;
     const q = small ? .55 : Math.min(.7, 1000 / W); lw = Math.ceil(W * q); lh = Math.ceil(H * q);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, lightTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, lw, lh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -977,9 +981,9 @@ window.Constellation = (() => {
   };
   addEventListener('resize', resize); resize();
 
-  const state = { intro: 0, break: 0, pulse: 0, drift: 0, mouse: [9, 9], look: [0, 0], vel: 0, still: false, grab: null };
+  const state = { get load() { return [hop, live, +(cost / (costN || 1)).toFixed(1)]; }, intro: 0, break: 0, pulse: 0, drift: 0, mouse: [9, 9], look: [0, 0], vel: 0, still: false, grab: null };
   let stages = [], p = 0, fall = 0, walk = 0, last = 0, seg = -1, spinT = 0, wrapN = 0, wrapSeg = -1, wasRest = true, boomed = false, warp = null, drift = 0, driftOff = 0;
-  const LIVE = Object.values(STAGES).filter(s => s.anim); LIVE.forEach(s => { s.clock = 0; });
+  const LIVE = Object.values(STAGES).filter(s => s.anim); LIVE.forEach(s => { s.clock = s.idle = 0; }); let cost = 0, costN = 0;
   const sm = [9, 9], lk = [0, 0], mix = (a, b, t) => a + (b - a) * t;
 
   /* ---------- Appui long dans le vide : un mini trou noir avale les triangles du site, puis souffle tout quand on relâche ---------- */
@@ -1056,13 +1060,23 @@ window.Constellation = (() => {
     if (seg !== i) { gl.bindVertexArray(vDots); seg = i; bind('aA', A.bp, 3); bind('aB', B.bp, 3); bind('aCA', A.bc, 3); bind('aCB', B.bc, 3); }
 
     // Le cube se modèle, la map se construit, la galaxie explose : chacun repart du début à chaque arrivée sur sa section
+    const began = small ? performance.now() : 0; turn = hop > 1 ? 1 - turn : 0;
     for (const x of LIVE) {
-      if (A !== x && B !== x) { x.clock = 0; continue; }
+      if (A !== x && B !== x) { x.clock = x.idle = 0; continue; }
       if (state.still) x.clock = x.rest; else if (A === x || e > .75) x.clock += dt; else x.clock = 0;
       { const q = Math.min(1, Math.max(0, A === x ? 1 - k / .15 : (k - .85) / .15)); x.near = q * q * (3 - 2 * q); }   // part de la section à l'écran
+      if (x.clock) x.idle = 0; else if (++x.idle > 2) continue;   // forme encore à l'arrêt : déjà calculée
       x.anim(x.clock);
       gl.bindBuffer(gl.ARRAY_BUFFER, x.bp); gl.bufferSubData(gl.ARRAY_BUFFER, 0, x.p);
       gl.bindBuffer(gl.ARRAY_BUFFER, x.bc); gl.bufferSubData(gl.ARRAY_BUFFER, 0, x.c);
+    }
+
+    if (small && (A.anim || B.anim)) {
+      cost += performance.now() - began;
+      if (++costN === 20) {
+        if (cost / 20 > 8) { if (hop < 2) hop = 2; else if (live > 5000) { live = Math.max(5000, live * .92 | 0); for (const x of LIVE) { x.c.fill(0, live * 3, M * 3); x.idle = 0; } } }
+        cost = costN = 0;
+      }
     }
 
     // Plus on défile vite, plus la chute accélère
@@ -1080,7 +1094,7 @@ window.Constellation = (() => {
     const ox = s => mob ? 0 : s.x, oy = s => mob && !s.fixed ? s === STAGES.code ? 1 - 2 * (76 + page * .423) / H : .42 : s.y * .1;
     const sc = s => s.fixed ? 1 : mob && s === STAGES.code ? page / H : s.s * (mob ? Math.min(.62, asp * (s.av ? .95 : 1.05) * (s.m || 1)) : Math.min(1, asp / 1.65));
     const ry = s => s.ry - (s.fixed ? lk[0] * .06 : lk[0] * .45) + (s.fixed ? 0 : s.spin ? spinT * s.spin + (s.phase || 0) : Math.sin(t * .4) * .12);
-    const al = s => s.a * (mob ? .75 : 1);
+    const al = s => s.a * (mob && s === STAGES.scatter ? .65 : 1);   // fond de la galerie plus discret sur téléphone
 
     // Le vrai skin apparaît quand les triangles l'ont formé, et se dissout en quittant la section
     const st = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
@@ -1166,7 +1180,7 @@ window.Constellation = (() => {
     gl.uniform4f(cur.loc('uBlow'), off[0] * asp * 4.55, off[1] * 4.55, Math.max(0, blast), blast > 0 ? lum * (1 - st((blast - 3) / 2)) : 0);
     if (bA) uBones(bA); if (bB) uBones(bB, 'uB2[0]');
     u1('uT', t); u1('uMix', k); u1('uIntro', state.intro); u1('uBreak', state.break); u1('uPulse', state.pulse + (A.kick || 0) * (1 - e) + (B.kick || 0) * e); u1('uPx', dpr * mix(A.px || 1, B.px || 1, e)); u1('uJit', mix(A.jit ?? 1, B.jit ?? 1, e)); u1('uLine', dpr);
-    u1('uAspect', asp); u1('uDrift', drift); u1('uVis', vis); u1('uFall', fall); u1('uWind', A.av && B.av ? mix(A.fall ? 1 : .3, B.fall ? 1 : .3, e) : A.fall || B.fall ? 1 : .3);
+    u1('uAspect', asp); u1('uDrift', drift); u1('uWide', wide); u1('uVis', vis); u1('uFall', fall); u1('uWind', A.av && B.av ? mix(A.fall ? 1 : .3, B.fall ? 1 : .3, e) : A.fall || B.fall ? 1 : .3);
     u2('uAv', A.av, B.av); u2('uWob', A.wob, B.wob); u2('uMouse', sm[0], sm[1]);
     u1('uScale', scale); u1('uAlpha', mix(al(A), al(B), e)); u1('uLift', Math.min(2.6, Math.max(1, .75 / mix(al(A), al(B), e)))); u2('uOff', ...off); u2('uRot', ...rot);
     pit.points(asp);
