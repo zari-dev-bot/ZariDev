@@ -747,10 +747,10 @@ window.Constellation = (() => {
   precision highp float;
   attribute vec3 aA,aB,aCA,aCB; attribute vec4 aR; attribute float aP,aI;
   attribute vec4 aS; attribute vec3 aG; varying vec4 oS; varying vec3 oG;   // physique du trou noir : position et vitesse à l'écran ; mode, âge, lumière
-  uniform float uT,uMix,uIntro,uBreak,uPulse,uPx,uAspect,uScale,uDrift,uVis,uFall,uWind,uJit,uLift,uFront,uWide,uLive; uniform vec4 uHole,uSim; uniform vec2 uMove; uniform vec4 uBlow;   // centre de l'explosion, temps, force
+  uniform float uT,uMix,uIntro,uBreak,uPulse,uPx,uAspect,uScale,uDrift,uVis,uFall,uWind,uJit,uLift,uFront,uWide,uLive,uFine; uniform vec4 uHole,uSim; uniform vec2 uMove; uniform vec4 uBlow;   // centre de l'explosion, temps, force
   uniform mat4 uB[13],uB2[13];   // pose du skin au départ, pose du skin à l'arrivée
   uniform vec2 uAv,uRot,uMouse,uOff,uWob;
-  varying vec3 vC; varying float vA,vRot,vSize;
+  varying vec3 vC; varying float vA,vRot,vSize,vFine;
   mat2 R(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
   vec3 body(mat4 m,vec3 p){ return (m*vec4(p,1.)).xyz+(aR.yzw-.5)*uBreak*uBreak*.8; }
   void main(){
@@ -814,18 +814,19 @@ window.Constellation = (() => {
     }
     gl_Position=vec4(s*w,(w/15.-1.)*w,w); w=mix(w,max(w,9.),lit);
     float depth=clamp(1.15-(w-7.)*.11,.22,1.1);
-    vSize=clamp((5.+aR.w*5.5)*uPx*(10./w)*(1.+f*.8+uPulse*.25)*grow,3.,40.);
+    vFine=amb?1.:mix(uFine,1.,lit);   // sur téléphone, les triangles rapetissent avec la forme : sinon ils se superposent et tout devient blanc
+    vSize=clamp((5.+aR.w*5.5)*uPx*vFine*(10./w)*(1.+f*.8+uPulse*.25)*grow,3.,40.);
     float keep=aI<0.?1.:smoothstep(0.,1.,(uLive-aI)/${BAND}.); vSize=max(3.,vSize*(.45+.55*keep));   // apparition et disparition en fondu
     gl_PointSize=vSize; vC=mix(aCA,aCB,t)+f*.25;
     vA=keep*show*depth*(amb?.55:1.)*(.8+.25*sin(uT*(1.+aR.z*2.)+aR.x*30.));
     vRot=aR.x*6.283+uT*(aR.y-.5)*1.4+f*2.5;
   }`;
   const FS = `
-  precision mediump float; varying vec3 vC; varying float vA,vRot,vSize; uniform float uAlpha,uLine;
+  precision mediump float; varying vec3 vC; varying float vA,vRot,vSize,vFine; uniform float uAlpha,uLine;
   void main(){
     vec2 q=gl_PointCoord*2.-1.; float c=cos(vRot),s=sin(vRot); q=mat2(c,s,-s,c)*q; q.y+=.12;
     float d=max(abs(q.x)*.866+q.y*.5,-q.y)-.42;
-    float px=2./vSize, e=abs(d+px*.5*uLine)-px*.45*uLine;
+    float line=max(min(1.,uLine),uLine*vFine), px=2./vSize, e=abs(d+px*.5*line)-px*.45*line;
     float a=1.-smoothstep(0.,px*1.2,e); if(a<.02)discard;
     gl_FragColor=vec4(vC*a*vA*uAlpha,1.);
   }`;
@@ -1206,6 +1207,7 @@ window.Constellation = (() => {
     const pose = s => s.av ? F.pose(t, s.wave, 1 + walk * 1.6, state.break, lk).slice() : null, bA = pose(A), bB = pose(B);
     // De l'accueil au contact, le skin est des deux côtés : chacun garde sa pose
     const [body, bones] = A.av && (!B.av || k < .5) ? [A, bA] : [B, bB];
+    const fine = s => small && !s.fixed && s !== STAGES.scatter ? Math.pow(Math.min(1, sc(s) * H / (s.s * 860)), .8) : 1;   // taille de la forme par rapport à un écran d'ordinateur
     const scale = mix(sc(A), sc(B), e), off = [mix(ox(A), ox(B), e), mix(oy(A), oy(B), e)], rot = [mix(A.rx, B.rx, e) - lk[1] * .12, 0];
     // Rotation entre deux sections : le plus court chemin plus les tours voulus (turns), jamais le cumul depuis l'ouverture de la page
     let rA = ry(A); const rB = ry(B), TAU = Math.PI * 2;
@@ -1283,9 +1285,9 @@ window.Constellation = (() => {
     gl.uniform4f(cur.loc('uBlow'), off[0] * asp * 4.55, off[1] * 4.55, Math.max(0, blast), blast > 0 ? lum * (1 - st((blast - 3) / 2)) : 0);
     if (bA) uBones(bA); if (bB) uBones(bB, 'uB2[0]');
     u1('uT', t); u1('uMix', k); u1('uIntro', state.intro); u1('uBreak', state.break); u1('uPulse', state.pulse + (A.kick || 0) * (1 - e) + (B.kick || 0) * e); u1('uPx', dpr * mix(A.px || 1, B.px || 1, e) * Math.pow(flow, -.25)); u1('uJit', mix(A.jit ?? 1, B.jit ?? 1, e)); u1('uLine', dpr);
-    u1('uAspect', asp); u1('uDrift', drift); u1('uWide', wide); u1('uLive', flow * (M + BAND)); u1('uVis', vis); u1('uFall', fall); u1('uWind', A.av && B.av ? mix(A.fall ? 1 : .3, B.fall ? 1 : .3, e) : A.fall || B.fall ? 1 : .3);
+    u1('uAspect', asp); u1('uDrift', drift); u1('uWide', wide); u1('uLive', flow * (M + BAND)); u1('uFine', mix(fine(A), fine(B), e)); u1('uVis', vis); u1('uFall', fall); u1('uWind', A.av && B.av ? mix(A.fall ? 1 : .3, B.fall ? 1 : .3, e) : A.fall || B.fall ? 1 : .3);
     u2('uAv', A.av, B.av); u2('uWob', A.wob, B.wob); u2('uMouse', sm[0], sm[1]);
-    u1('uScale', scale); u1('uAlpha', mix(al(A), al(B), e) * Math.pow(flow, -.2)); u1('uLift', Math.min(2.6, Math.max(1, .75 / mix(al(A), al(B), e)))); u2('uOff', ...off); u2('uRot', ...rot);
+    u1('uScale', scale); u1('uAlpha', mix(al(A), al(B), e) * (small ? 1 : Math.pow(flow, -.2))); u1('uLift', Math.min(2.6, Math.max(1, .75 / mix(al(A), al(B), e)))); u2('uOff', ...off); u2('uRot', ...rot);
     pit.points(asp);
 
     if ((A === Rn || B === Rn) && Rn.crisp > 0 && Rn.t > 0) {
