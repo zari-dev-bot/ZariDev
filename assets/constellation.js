@@ -965,9 +965,9 @@ window.Constellation = (() => {
   };
   img.src = F.D.atlas;
 
-  let W, H, dpr;
+  let W, H, dpr, sharp = 2, slow = 0, seen60 = 0;   // sharp : netteté maximale, baissée toute seule si le téléphone rame
   const resize = () => {
-    dpr = Math.min(devicePixelRatio || 1, small ? 1.5 : 2); W = innerWidth; H = innerHeight;
+    dpr = Math.min(devicePixelRatio || 1, sharp); W = innerWidth; H = innerHeight;
     canvas.width = W * dpr; canvas.height = H * dpr; gl.viewport(0, 0, canvas.width, canvas.height);
     const q = small ? .55 : Math.min(.7, 1000 / W); lw = Math.ceil(W * q); lh = Math.ceil(H * q);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, lightTex);
@@ -1029,10 +1029,14 @@ window.Constellation = (() => {
 
   const frame = time => {
     const dt = Math.min(.05, time - last || .016); last = time;
+    if (small && sharp > 1.5 && state.intro >= 1) { slow += dt; if (++seen60 === 90) { if (slow / 90 > 1 / 45) { sharp = 1.5; resize(); } slow = seen60 = 0; } }
     // Chaque frontière entre deux sections fait avancer la transformation
     // from, span : début et longueur de la transformation, en hauteurs d'écran. Plus courte sur mobile, où les sections sont plus petites
     let target = 0; const [from, span] = W < 900 ? [.88, .66] : [.95, .8];
-    for (let i = 1; i < stages.length; i++) target += Math.min(1, Math.max(0, (H * from - stages[i].el.getBoundingClientRect().top) / (H * span)));
+    for (let i = 1; i < stages.length; i++) {
+      const late = W < 900 && stages[i - 1].name === 'code' ? .11 : 0;   // sur mobile, le script Luau reste net plus longtemps avant de se décomposer
+      target += Math.min(1, Math.max(0, (H * (from - late) - stages[i].el.getBoundingClientRect().top) / (H * (span - late * .6))));
+    }
     let ia, ib, k;
     if (warp?.go && warp.to < 0) { warp.to = Math.round(target); warp.t0 = time; if (warp.to === warp.from) warp = null; }
     // Pendant un saut, les triangles d'ambiance restent où ils sont, même si la galerie change leur décalage
@@ -1071,8 +1075,10 @@ window.Constellation = (() => {
 
     const asp = W / H, mob = W < 900, t = state.still ? 4 : time;
     pit.step(dt, asp); const left = 1 - pit.eat, blow = pit.blow;
-    const ox = s => mob ? 0 : s.x, oy = s => mob && !s.fixed ? .42 : s.y * .1;
-    const sc = s => s.fixed ? 1 : s.s * (mob ? Math.min(.62, asp * (s.av ? .95 : 1.05) * (s.m || 1)) : Math.min(1, asp / 1.65));
+    // Script Luau sur mobile : le plus large possible, toujours sous le menu (72 px) et au-dessus du titre
+    const page = Math.min(W * 1.18, (Math.max(H, 680) - 285) / .885, (H - 80) / .885, 620);
+    const ox = s => mob ? 0 : s.x, oy = s => mob && !s.fixed ? s === STAGES.code ? 1 - 2 * (76 + page * .423) / H : .42 : s.y * .1;
+    const sc = s => s.fixed ? 1 : mob && s === STAGES.code ? page / H : s.s * (mob ? Math.min(.62, asp * (s.av ? .95 : 1.05) * (s.m || 1)) : Math.min(1, asp / 1.65));
     const ry = s => s.ry - (s.fixed ? lk[0] * .06 : lk[0] * .45) + (s.fixed ? 0 : s.spin ? spinT * s.spin + (s.phase || 0) : Math.sin(t * .4) * .12);
     const al = s => s.a * (mob ? .75 : 1);
 

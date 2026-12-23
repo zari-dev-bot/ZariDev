@@ -202,6 +202,11 @@ document.fonts.ready.then(() => {
     });
   }
 
+  // Sur mobile, le texte de la section UI s'efface avant que le script Luau s'écrive au même endroit
+  if (!reduce) gsap.matchMedia().add('(max-width:899px)', () => {
+    gsap.fromTo('[data-stage="ui"] .col', { opacity: 1 }, { opacity: 0, ease: 'none', immediateRender: false, scrollTrigger: { trigger: '[data-stage="code"]', start: 'top 55%', end: 'top 36%', scrub: true } });
+  });
+
   Gallery.init({ lenis, goTo, K, reduce, fine });
 
   /* ---------- Bandeaux ---------- */

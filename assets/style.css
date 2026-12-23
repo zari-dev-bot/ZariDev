@@ -161,6 +161,7 @@ footer .up{margin-left:auto}
   /* Une compétence tient dans un écran : animation en haut, texte juste en dessous */
   .skill{align-items:flex-end;min-height:max(92vh,680px);min-height:max(92svh,680px);padding-bottom:40px}
   .col,.right .col{width:100%;margin:0}
+  [data-stage=code] .col{text-shadow:0 0 6px #000,0 0 14px #000,0 0 24px #000}
   .hero-copy .label{margin-top:0;font-size:12px}
   .tris i{width:13px}.tris i::before{width:10px;height:9px}.level{gap:12px}
   .contact .wrap{justify-content:flex-end;padding-bottom:140px}
