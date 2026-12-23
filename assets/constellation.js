@@ -9,7 +9,8 @@ window.Constellation = (() => {
   const AMB = Math.round(N * .05);           // triangles d'ambiance, toujours dispersés
   const M = N - AMB;
   // live : triangles animés, hop : 2 = chaque forme est recalculée en deux fois. Réglés par power
-  let live = small ? Math.round(M * .45) : M, hop = 1, turn = 0;
+  // flow : part affichée, qui glisse vers le réglage. Les BAND derniers triangles gardés sont en fondu
+  const BAND = 1600; let flow = small ? .45 : 1, live = small ? Math.round(M * .45) : M, hop = 1, turn = 0;
 
   /* ---------- Puissance de l'appareil ---------- */
   // Priorité à la fluidité : si des images sautent, on retire des triangles ; si tout est fluide, on en remet.
@@ -19,7 +20,7 @@ window.Constellation = (() => {
     const START = small ? .45 : 1, MIN = .3, GOAL = 1000 / 60, DRAW = [[1, 1], [.75, .9], [.55, .75], [.42, .65], [.3, .55]];
     const mid = a => a.sort((x, y) => x - y)[a.length >> 1], zones = {};
     let d = 0, times = [], costs = [], sum = 0, beat = GOAL, late = 0, calmD = 0, waitD = 8, probe = false, settle = false, trial = null, zone = '';
-    const me = { hop: 1, share: START, sharp: 1, fps: 0, cost: 0, zones };
+    const me = { hop: 1, share: START, sharp: 1, now: START, fps: 0, cost: 0, zones };   // now : part vraiment affichée
     const clear = () => { times = []; costs = []; sum = 0; };
     // Section jamais vue : si une autre a déjà ralenti, on part directement aussi bas qu'elle
     const first = name => name ? Math.min(START, ...Object.values(zones).filter(z => z.slow).map(z => z.share)) : START;
@@ -52,7 +53,7 @@ window.Constellation = (() => {
         late = 0; trial = null; z.cap *= 1 + .004 / Math.max(1, z.slow);
         if (++z.calm >= 2) {
           if (z.hop > 1) { if (load * 2 < z.cap) { z.hop = 1; z.calm = 0; } }
-          else if (z.share < 1 && z.share <= DRAW[d][0] && load * 1.18 < Math.min(z.cap, small ? beat * .6 : 1e9)) { z.share = Math.min(1, z.share * 1.18); z.calm = 0; }
+          else if (z.share < 1 && z.share <= DRAW[d][0] && me.now > z.share * .94 && load * 1.18 < Math.min(z.cap, small ? beat * .6 : 1e9)) { z.share = Math.min(1, z.share * 1.18); z.calm = 0; }
         }
         if (d && ++calmD >= waitD) { d--; calmD = 0; probe = true; }
       }
@@ -586,6 +587,7 @@ window.Constellation = (() => {
       const trail = lerp(1, Math.max(0, fast - .2) * .75, ease(span(t, L.hero + 1, L.hero + 1.4)));
       // le curseur d'écriture suit le dernier caractère posé
       const typed = clamp((t - L.write - .75) / TYPE) * count; let k = 0; while (k < SCRIPT.length - 1 && typed >= starts[k + 1] + SCRIPT[k + 1].search(/\S/)) k++;
+      const paint = [0, 1, 2].map(n => lerp(C.iris[n], C.white[n], fast));
       const cx = X0 + (typed - starts[k]) * CW + .05, cy = lineY(k), my = lineY(eye), big = 1.04;
       for (let i = turn; i < live; i += hop) {
         const o = info[i], j = i * 3, hx = home[j], hy = home[j + 1], hz = home[j + 2]; let x, y, z, glow = 1, white = 0, m, c = o.c;
@@ -610,7 +612,7 @@ window.Constellation = (() => {
         } else if (o.kind === 'speed') {
           const p = o.at[tick], g = span(t, L.loop, L.loop + .3), k = 1 + (1 - span(lap - tick, 0, .3)) * .18, u = Math.max(0, t - L.dust - o.late * 1.2); m = ease(span(t, L.write + o.late, L.write + .8 + o.late));
           x = 2.3 + p[0] * k - u * u * 4; y = FLOOR + 1.75 + p[1] * k + o.w[1] * u; z = .2; glow = g * (1 - span(u, .1, .8)) + (1 - span(m, .45, 1)); white = 1 - span(lap - tick, 0, .4);
-          c = [0, 1, 2].map(n => lerp(C.iris[n], C.white[n], fast));
+          c = paint;
         } else if (o.kind === 'wind') {
           const p = wrap(o.x - dist * o.v), a = p + o.k * (.2 + fast * fast * 2.6); m = ease(span(t, L.write + o.late, L.write + .8 + o.late)); x = a * syaw + o.z * cyaw; { const up = o.y - FLOOR, deep = a * cyaw - o.z * syaw; y = up * ctilt - deep * stilt + FLOOR; z = up * stilt + deep * ctilt; } glow = moving * span(v, 20, 90) * (1 - o.k * .8) * clamp((3.4 - Math.abs(p)) * 1.2) * clamp((3.5 - a) * 1.2) + (1 - span(m, .45, 1));
         } else if (o.kind === 'caret') { m = ease(span(t, L.write, L.write + .6)); x = cx + o.b[0]; y = cy + o.b[1]; z = .05; white = 1; glow = t > L.write + TYPE + .85 && (t > L.hero || t % .6 > .35) ? 0 : 1; }
@@ -719,9 +721,9 @@ window.Constellation = (() => {
   /* ---------- Shaders ---------- */
   const VS = `
   precision highp float;
-  attribute vec3 aA,aB,aCA,aCB; attribute vec4 aR; attribute float aP;
+  attribute vec3 aA,aB,aCA,aCB; attribute vec4 aR; attribute float aP,aI;
   attribute vec4 aS; attribute vec3 aG; varying vec4 oS; varying vec3 oG;   // physique du trou noir : position et vitesse à l'écran ; mode, âge, lumière
-  uniform float uT,uMix,uIntro,uBreak,uPulse,uPx,uAspect,uScale,uDrift,uVis,uFall,uWind,uJit,uLift,uFront,uWide; uniform vec4 uHole,uSim; uniform vec2 uMove; uniform vec4 uBlow;   // centre de l'explosion, temps, force
+  uniform float uT,uMix,uIntro,uBreak,uPulse,uPx,uAspect,uScale,uDrift,uVis,uFall,uWind,uJit,uLift,uFront,uWide,uLive; uniform vec4 uHole,uSim; uniform vec2 uMove; uniform vec4 uBlow;   // centre de l'explosion, temps, force
   uniform mat4 uB[13],uB2[13];   // pose du skin au départ, pose du skin à l'arrivée
   uniform vec2 uAv,uRot,uMouse,uOff,uWob;
   varying vec3 vC; varying float vA,vRot,vSize;
@@ -789,8 +791,9 @@ window.Constellation = (() => {
     gl_Position=vec4(s*w,(w/15.-1.)*w,w); w=mix(w,max(w,9.),lit);
     float depth=clamp(1.15-(w-7.)*.11,.22,1.1);
     vSize=clamp((5.+aR.w*5.5)*uPx*(10./w)*(1.+f*.8+uPulse*.25)*grow,3.,40.);
+    float keep=aI<0.?1.:smoothstep(0.,1.,(uLive-aI)/${BAND}.); vSize=max(3.,vSize*(.45+.55*keep));   // apparition et disparition en fondu
     gl_PointSize=vSize; vC=mix(aCA,aCB,t)+f*.25;
-    vA=show*depth*(amb?.55:1.)*(.8+.25*sin(uT*(1.+aR.z*2.)+aR.x*30.));
+    vA=keep*show*depth*(amb?.55:1.)*(.8+.25*sin(uT*(1.+aR.z*2.)+aR.x*30.));
     vRot=aR.x*6.283+uT*(aR.y-.5)*1.4+f*2.5;
   }`;
   const FS = `
@@ -949,11 +952,11 @@ window.Constellation = (() => {
     vec3 c=mix(gnd,sky,smoothstep(-.025,.025,y));
     c+=exp(-pow((y-.07)*8.,2.))*.75+exp(-pow((y-.55)*16.,2.))*.35;
     return c+smoothstep(.9,.96,dot(r,normalize(vec3(-.5,.6,.62))))*1.1;}
-  float h(vec3 p){return fract(sin(dot(p,vec3(12.9,78.2,37.7)))*43758.5);}
+  float h(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
   float ns(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
     return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z);}
   void main(){
-    float d=ns(vP*7.)*.7+ns(vP*19.)*.3; d=mix(d,clamp((vP.y-uSpan.x)/(uSpan.y-uSpan.x)-step(vP.y,.78)*max(0.,abs(vP.x)-.55)*.7,0.,1.)*.72+d*.28,uOrder); float e=d-(1.02-uVis*1.04); if(e<0.)discard;
+    float e=1.; if(uVis<.999){ float d=ns(vP*7.)*.7+ns(vP*19.)*.3; d=mix(d,clamp((vP.y-uSpan.x)/(uSpan.y-uSpan.x)-step(vP.y,.78)*max(0.,abs(vP.x)-.55)*.7,0.,1.)*.72+d*.28,uOrder); e=d-(1.02-uVis*1.04); if(e<0.)discard; }
     vec4 t=texture2D(uTex,vT); vec3 c=mix(t.rgb,uTint.rgb,uTint.a); float glow=max(0.,t.a-.5)*2.*(1.-uTint.a);
     vec3 n=normalize(vN); if(!gl_FrontFacing)n=-n;
     float key=max(0.,dot(n,normalize(vec3(-.45,.7,.75)))), up=max(0.,-n.y), rim=pow(1.-clamp(n.z,0.,1.),2.4);
@@ -984,7 +987,7 @@ window.Constellation = (() => {
   const buf = data => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; };
   const bind = (name, b, n) => { const l = gl.getAttribLocation(dots.p, name); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, 0, 0); };
   const vDots = gl.createVertexArray(); gl.bindVertexArray(vDots);
-  bind('aR', buf(new Float32Array(N * 4).map(rnd)), 4); bind('aP', buf(part), 1);
+  bind('aR', buf(new Float32Array(N * 4).map(rnd)), 4); bind('aP', buf(part), 1); bind('aI', buf(new Float32Array(N).map((_, i) => i < M ? i : -1)), 1);
   for (const s of Object.values(STAGES)) { s.bp = buf(s.p); s.bc = buf(s.c); }
 
   const quad = buf(new Float32Array([-1, -1, 3, -1, -1, 3])), vQuad = [glow, blit, hole].map(pr => {
@@ -1035,7 +1038,8 @@ window.Constellation = (() => {
   addEventListener('resize', resize); resize();
 
   let stages = [], p = 0, fall = 0, walk = 0, last = 0, seg = -1, spinT = 0, wrapN = 0, wrapSeg = -1, wasRest = true, boomed = false, warp = null, drift = 0, driftOff = 0;
-  const LIVE = Object.values(STAGES).filter(s => s.anim); LIVE.forEach(s => { s.clock = s.idle = 0; }); let cost = 0, stamp = 0, zone = '';
+  const LIVE = Object.values(STAGES).filter(s => s.anim); LIVE.forEach(s => { s.clock = s.idle = 0; }); let cost = 0, stamp = 0, zone = '', rehearsed = 0;
+  const rehearse = ['code', 'vortex', 'thumb', 'ui', 'map', 'cube'].map(n => [STAGES[n], { code: L.end, vortex: CYCLE, map: BUILT + HOLD + 2.2, cube: STEP * 13 }[n] || 16]);
   const sm = [9, 9], lk = [0, 0], mix = (a, b, t) => a + (b - a) * t;
 
   /* ---------- Appui long dans le vide : un mini trou noir avale les triangles du site, puis souffle tout quand on relâche ---------- */
@@ -1092,8 +1096,9 @@ window.Constellation = (() => {
     const now = performance.now(); if (state.intro >= 1 && !state.still) power.tick(now - stamp, cost, zone); stamp = now;
     if (sharp !== power.sharp) { sharp = power.sharp; resize(); }
     hop = power.hop;
-    // Le nombre de triangles glisse vers le réglage, sans que ça se voie. Pendant le trou noir il ne peut que baisser
-    { const goal = Math.round(M * power.share), was = live; live += Math.max(-300, Math.min(pit.live ? 0 : 60, goal - live)); if (live > was) for (const x of LIVE) x.idle = 0; }
+    // Le nombre de triangles glisse vers le réglage : vite pour baisser, doucement pour monter. Pendant le trou noir il ne peut que baisser
+    { const goal = power.share, was = live; if (goal < flow || !pit.live) flow += (goal - flow) * (1 - Math.exp(-dt * (goal < flow ? 5 : 1.6))); if (Math.abs(goal - flow) < .002) flow = goal;
+      power.now = flow; live = Math.min(M, Math.ceil(flow * (M + BAND))); if (live > was) for (const x of LIVE) x.idle = 0; }
     // Chaque frontière entre deux sections fait avancer la transformation
     // from, span : début et longueur de la transformation, en hauteurs d'écran. Plus courte sur mobile, où les sections sont plus petites
     let target = 0; const [from, span] = W < 900 ? [.88, .66] : [.95, .8];
@@ -1132,7 +1137,16 @@ window.Constellation = (() => {
       gl.bindBuffer(gl.ARRAY_BUFFER, x.bc); gl.bufferSubData(gl.ARRAY_BUFFER, 0, x.c, 0, live * 3);
     }
 
-    cost = A.anim || B.anim ? performance.now() - began : 0; { const x = k < .5 ? ia : ib; zone = STAGES[stages[x].name].anim ? stages[x].name : ''; }
+    // Répétition : une animation pas encore vue est jouée en miniature, sans l'afficher, un instant par image.
+    // Le navigateur prépare ainsi son code à l'avance, au lieu de le découvrir (et de ramer) la première fois
+    const spent = performance.now() - began;
+    if (rehearse.length && state.intro >= 1 && !state.still) {
+      const [x, end] = rehearse[0], full = live, step = turn, pass = hop;
+      if (x === A || x === B) rehearse.push(rehearse.shift());
+      else { live = Math.min(full, 350); hop = 1; turn = 0; const at = (rehearsed * .618 % 1) * end; x.anim(at); x.anim(at + .016); live = full; hop = pass; turn = step; x.clock = x.idle = 0; if (++rehearsed >= 48) { rehearsed = 0; rehearse.shift(); } }
+    }
+
+    cost = A.anim || B.anim ? spent : 0; { const x = k < .5 ? ia : ib; zone = STAGES[stages[x].name].anim ? stages[x].name : ''; }
 
     // Plus on défile vite, plus la chute accélère
     const spd = Math.min(1, Math.abs(state.vel) / 22);
@@ -1212,7 +1226,7 @@ window.Constellation = (() => {
     if ((A === Rn || B === Rn) && Rn.road * Rn.near > .003) {
       gl.enable(gl.BLEND); gl.depthMask(false); use(lane, vLane); u1('uAspect', asp); u1('uScale', scale); u2('uOff', ...offR); u2('uRot', ...rot);
       u1('uDist', Rn.dist); u1('uRush', Rn.rush); u1('uSmear', Rn.smear); u1('uShow', Rn.road * Rn.near * left); u1('uT', t % 600); u2('uWay', ...Rn.way); u2('uTilt', ...Rn.tilt); u1('uDot', dpr * Math.max(.8, scale));
-      const n = Math.round(Rn.path.length / 10 * live / M) * 2; u1('uLines', 0); gl.drawArrays(gl.POINTS, 0, n); u1('uLines', 1); gl.drawArrays(gl.LINES, 0, n); gl.depthMask(true);
+      const n = Math.round(Rn.path.length / 10 * flow) * 2; u1('uLines', 0); gl.drawArrays(gl.POINTS, 0, n); u1('uLines', 1); gl.drawArrays(gl.LINES, 0, n); gl.depthMask(true);
     }
 
     // Dès que la map se transforme, ses volumes rétrécissent et laissent passer les triangles
@@ -1234,10 +1248,10 @@ window.Constellation = (() => {
     gl.depthMask(false); gl.enable(gl.BLEND); use(dots, vDots);
     gl.uniform4f(cur.loc('uBlow'), off[0] * asp * 4.55, off[1] * 4.55, Math.max(0, blast), blast > 0 ? lum * (1 - st((blast - 3) / 2)) : 0);
     if (bA) uBones(bA); if (bB) uBones(bB, 'uB2[0]');
-    u1('uT', t); u1('uMix', k); u1('uIntro', state.intro); u1('uBreak', state.break); u1('uPulse', state.pulse + (A.kick || 0) * (1 - e) + (B.kick || 0) * e); u1('uPx', dpr * mix(A.px || 1, B.px || 1, e) * Math.pow(M / live, .25)); u1('uJit', mix(A.jit ?? 1, B.jit ?? 1, e)); u1('uLine', dpr);
-    u1('uAspect', asp); u1('uDrift', drift); u1('uWide', wide); u1('uVis', vis); u1('uFall', fall); u1('uWind', A.av && B.av ? mix(A.fall ? 1 : .3, B.fall ? 1 : .3, e) : A.fall || B.fall ? 1 : .3);
+    u1('uT', t); u1('uMix', k); u1('uIntro', state.intro); u1('uBreak', state.break); u1('uPulse', state.pulse + (A.kick || 0) * (1 - e) + (B.kick || 0) * e); u1('uPx', dpr * mix(A.px || 1, B.px || 1, e) * Math.pow(flow, -.25)); u1('uJit', mix(A.jit ?? 1, B.jit ?? 1, e)); u1('uLine', dpr);
+    u1('uAspect', asp); u1('uDrift', drift); u1('uWide', wide); u1('uLive', flow * (M + BAND)); u1('uVis', vis); u1('uFall', fall); u1('uWind', A.av && B.av ? mix(A.fall ? 1 : .3, B.fall ? 1 : .3, e) : A.fall || B.fall ? 1 : .3);
     u2('uAv', A.av, B.av); u2('uWob', A.wob, B.wob); u2('uMouse', sm[0], sm[1]);
-    u1('uScale', scale); u1('uAlpha', mix(al(A), al(B), e) * Math.pow(M / live, .2)); u1('uLift', Math.min(2.6, Math.max(1, .75 / mix(al(A), al(B), e)))); u2('uOff', ...off); u2('uRot', ...rot);
+    u1('uScale', scale); u1('uAlpha', mix(al(A), al(B), e) * Math.pow(flow, -.2)); u1('uLift', Math.min(2.6, Math.max(1, .75 / mix(al(A), al(B), e)))); u2('uOff', ...off); u2('uRot', ...rot);
     pit.points(asp);
 
     if ((A === Rn || B === Rn) && Rn.crisp > 0 && Rn.t > 0) {
