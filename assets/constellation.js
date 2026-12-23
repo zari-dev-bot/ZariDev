@@ -8,8 +8,40 @@ window.Constellation = (() => {
   const N = 11000;                           // autant de triangles sur téléphone que sur PC
   const AMB = Math.round(N * .05);           // triangles d'ambiance, toujours dispersés
   const M = N - AMB;
-  // Si le téléphone peine : une forme animée est recalculée en deux fois (hop), puis avec moins de triangles (live)
+  // live : triangles animés, hop : 2 = chaque forme est recalculée en deux fois. Réglés par power
   let live = M, hop = 1, turn = 0;
+
+  /* ---------- Puissance de l'appareil ---------- */
+  // Tant que l'image est fluide, on ne touche à rien. Si elle ralentit, on regarde qui en est la cause :
+  // le calcul des formes (CALC : passes, part des triangles) ou le dessin (DRAW : netteté). Dès qu'il y a de la marge, on remonte.
+  const power = (() => {
+    const CALC = [[1, 1], [2, 1], [2, .85], [2, .7], [2, .58], [2, .48]], DRAW = [1, .75, .6], GOAL = 1000 / 60;
+    const mid = a => a.sort((x, y) => x - y)[a.length >> 1], heavy = n => CALC[n][1] / CALC[n][0];
+    let c = 0, d = 0, times = [], costs = [], sum = 0, beat = GOAL, late = 0, calm = 0, calmD = 0, waitC = 4, waitD = 12, trial = null;
+    const me = { hop: 1, share: 1, sharp: 1, fps: 0, cost: 0 };
+    const clear = () => { times = []; costs = []; sum = 0; };
+    // ms : temps réel depuis l'image précédente, cost : temps passé à calculer les formes
+    me.tick = (ms, cost) => {
+      if (!(ms > 0) || ms > 250) return clear();   // onglet en pause : on oublie
+      times.push(ms); costs.push(cost); if ((sum += ms) < 600 || times.length < 10) return;
+      const t = mid(times), load = mid(costs); clear(); me.fps = Math.round(1000 / t); me.cost = +load.toFixed(1);
+      beat = Math.max(GOAL, Math.min(beat, t));
+      if (trial && t < trial.t * .93) trial = null;   // la netteté était bien en cause
+      if (t > beat * 1.25) {
+        calm = calmD = 0; if (++late < 2 && t < beat * 2 && !trial) return;
+        if (load > beat * .35 && c < CALC.length - 1) { c++; waitC = Math.min(64, waitC * 2); trial = null; }
+        else if (d < DRAW.length - 1) { trial ??= { t, d }; d++; waitD *= 3; }
+        else if (trial) { d = trial.d; beat = t; trial = null; }   // moins net sans être plus rapide : c'est l'écran qui est limité (économie d'énergie), on rend la netteté
+      } else {
+        late = 0; trial = null;
+        if (c && load && load * heavy(c - 1) / heavy(c) < beat * .35) { if (++calm >= waitC) { c--; calm = 0; } } else calm = 0;
+        if (d && ++calmD >= waitD) { d--; calmD = 0; }
+      }
+      [me.hop, me.share] = CALC[c]; me.sharp = DRAW[d];
+    };
+    return me;
+  })();
+  /* ---------- Fin puissance ---------- */
   const rnd = Math.random, sgn = () => rnd() < .5 ? -1 : 1;
 
   const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
@@ -968,9 +1000,9 @@ window.Constellation = (() => {
   img.src = F.D.atlas;
 
   let wide = 24;   // largeur du décor flottant : resserrée quand l'écran est en hauteur, sinon les trois quarts sont hors écran
-  let W, H, dpr, sharp = 2, slow = 0, seen60 = 0;   // sharp : netteté maximale, baissée toute seule si le téléphone rame
+  let W, H, dpr, sharp = 1;
   const resize = () => {
-    dpr = Math.min(devicePixelRatio || 1, sharp); W = innerWidth; H = innerHeight;
+    dpr = Math.max(Math.min(devicePixelRatio || 1, 2) * sharp, .75); W = innerWidth; H = innerHeight;
     canvas.width = W * dpr; canvas.height = H * dpr; gl.viewport(0, 0, canvas.width, canvas.height);
     wide = small && W < H ? 13 : 24;
     const q = small ? .55 : Math.min(.7, 1000 / W); lw = Math.ceil(W * q); lh = Math.ceil(H * q);
@@ -981,9 +1013,9 @@ window.Constellation = (() => {
   };
   addEventListener('resize', resize); resize();
 
-  const state = { get load() { return [hop, live, +(cost / (costN || 1)).toFixed(1)]; }, intro: 0, break: 0, pulse: 0, drift: 0, mouse: [9, 9], look: [0, 0], vel: 0, still: false, grab: null };
+  const state = { power, intro: 0, break: 0, pulse: 0, drift: 0, mouse: [9, 9], look: [0, 0], vel: 0, still: false, grab: null };
   let stages = [], p = 0, fall = 0, walk = 0, last = 0, seg = -1, spinT = 0, wrapN = 0, wrapSeg = -1, wasRest = true, boomed = false, warp = null, drift = 0, driftOff = 0;
-  const LIVE = Object.values(STAGES).filter(s => s.anim); LIVE.forEach(s => { s.clock = s.idle = 0; }); let cost = 0, costN = 0;
+  const LIVE = Object.values(STAGES).filter(s => s.anim); LIVE.forEach(s => { s.clock = s.idle = 0; }); let cost = 0, stamp = 0;
   const sm = [9, 9], lk = [0, 0], mix = (a, b, t) => a + (b - a) * t;
 
   /* ---------- Appui long dans le vide : un mini trou noir avale les triangles du site, puis souffle tout quand on relâche ---------- */
@@ -1033,7 +1065,10 @@ window.Constellation = (() => {
 
   const frame = time => {
     const dt = Math.min(.05, time - last || .016); last = time;
-    if (small && sharp > 1.5 && state.intro >= 1) { slow += dt; if (++seen60 === 90) { if (slow / 90 > 1 / 45) { sharp = 1.5; resize(); } slow = seen60 = 0; } }
+    const now = performance.now(); if (state.intro >= 1 && !state.still) power.tick(now - stamp, cost); stamp = now;
+    if (sharp !== power.sharp) { sharp = power.sharp; resize(); }
+    hop = power.hop;
+    { const goal = Math.round(M * power.share), was = live; live += Math.max(-90, Math.min(90, goal - live)); if (live !== was) for (const x of LIVE) { if (live < was) x.c.fill(0, live * 3, M * 3); x.idle = 0; } }   // peu à peu, sans que ça se voie
     // Chaque frontière entre deux sections fait avancer la transformation
     // from, span : début et longueur de la transformation, en hauteurs d'écran. Plus courte sur mobile, où les sections sont plus petites
     let target = 0; const [from, span] = W < 900 ? [.88, .66] : [.95, .8];
@@ -1060,7 +1095,7 @@ window.Constellation = (() => {
     if (seg !== i) { gl.bindVertexArray(vDots); seg = i; bind('aA', A.bp, 3); bind('aB', B.bp, 3); bind('aCA', A.bc, 3); bind('aCB', B.bc, 3); }
 
     // Le cube se modèle, la map se construit, la galaxie explose : chacun repart du début à chaque arrivée sur sa section
-    const began = small ? performance.now() : 0; turn = hop > 1 ? 1 - turn : 0;
+    const began = performance.now(); turn = hop > 1 ? 1 - turn : 0;
     for (const x of LIVE) {
       if (A !== x && B !== x) { x.clock = x.idle = 0; continue; }
       if (state.still) x.clock = x.rest; else if (A === x || e > .75) x.clock += dt; else x.clock = 0;
@@ -1071,13 +1106,7 @@ window.Constellation = (() => {
       gl.bindBuffer(gl.ARRAY_BUFFER, x.bc); gl.bufferSubData(gl.ARRAY_BUFFER, 0, x.c);
     }
 
-    if (small && (A.anim || B.anim)) {
-      cost += performance.now() - began;
-      if (++costN === 20) {
-        if (cost / 20 > 8) { if (hop < 2) hop = 2; else if (live > 5000) { live = Math.max(5000, live * .92 | 0); for (const x of LIVE) { x.c.fill(0, live * 3, M * 3); x.idle = 0; } } }
-        cost = costN = 0;
-      }
-    }
+    cost = A.anim || B.anim ? performance.now() - began : 0;
 
     // Plus on défile vite, plus la chute accélère
     const spd = Math.min(1, Math.abs(state.vel) / 22);
