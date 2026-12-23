@@ -125,6 +125,24 @@ $$('.level, .btn').forEach(el => { el.addEventListener('pointerenter', () => pul
 /* ---------- Tout ce qui dépend de la police ---------- */
 document.fonts.ready.then(() => {
   const nav = $('#nav'), splits = new Map();
+  // Souffle du trou noir : le personnage éclate, les titres partent lettre par lettre, le reste bloc par bloc, puis tout revient
+  if (K && !reduce) K.state.onBang = (nx, ny, f) => {
+    if (['avatar', 'wave'].includes(K.stage())) {
+      breaking?.kill(); breaking = gsap.timeline().to(K.state, { break: .35 + f * 1.15, duration: 1.1, ease: 'expo.out' }).to(K.state, { break: 0, duration: 1.7, ease: 'power3.inOut' }, '+=.2');
+    }
+    const cx = (nx + 1) / 2 * innerWidth, cy = (1 - ny) / 2 * innerHeight, all = [];
+    splits.forEach((chars, h) => { const r = h.getBoundingClientRect(); if (r.bottom > 0 && r.top < innerHeight) chars.forEach(c => all.push([c, 1])); });
+    $$('.logo, .nav nav a, .hero-copy > *, .reset, #manifesto > *, .skill .col > :not(h2), .intro p, .shot, .meta, .filters > *, .marquee li, .contact .wrap > p, .contact .actions > *, footer > *, #how > *').forEach(e => all.push([e, 0]));
+    // On mesure tout, puis on anime tout
+    all.map(([e, letter]) => [e, letter, e.getBoundingClientRect()]).forEach(([e, letter, r]) => {
+      if (!r.width || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) return;
+      const dx = r.x + r.width / 2 - cx, dy = r.y + r.height / 2 - cy, d = Math.hypot(dx, dy) || 1, far = f * f * 420 * Math.exp(-d / innerWidth) * gsap.utils.random(.65, 1.35) + 14;
+      let x = dx / d * far, y = dy / d * far; const turn = gsap.utils.random(-1, 1) * f * (letter ? 75 : 9);
+      const end = e.closest('.contact'); if (end) y = Math.min(y, Math.max(0, end.getBoundingClientRect().bottom - r.bottom - 6));   // ne pas allonger la page
+      const out = k => ({ translate: `${x * k}px ${y * k}px`, rotate: `${turn * k}deg` });
+      e.animate([{ ...out(0), easing: 'cubic-bezier(.08,.75,.2,1)' }, { ...out(1), offset: .36, easing: 'cubic-bezier(.7,0,.15,1)' }, out(0)], { duration: 1700 + f * 1500, delay: d / 2.6, composite: 'add' });
+    });
+  };
   const ramp = gsap.utils.interpolate(['#ffffff', '#4c86ff', '#8fd0ff']);
 
   if (!reduce) {

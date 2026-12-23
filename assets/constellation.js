@@ -668,7 +668,8 @@ window.Constellation = (() => {
   const VS = `
   precision highp float;
   attribute vec3 aA,aB,aCA,aCB; attribute vec4 aR; attribute float aP;
-  uniform float uT,uMix,uIntro,uBreak,uPulse,uPx,uAspect,uScale,uDrift,uVis,uFall,uWind,uJit,uLift; uniform vec4 uHole,uShock; uniform vec4 uBlow;   // centre de l'explosion, temps, force
+  attribute vec4 aS; attribute vec3 aG; varying vec4 oS; varying vec3 oG;   // physique du trou noir : position et vitesse à l'écran ; mode, âge, lumière
+  uniform float uT,uMix,uIntro,uBreak,uPulse,uPx,uAspect,uScale,uDrift,uVis,uFall,uWind,uJit,uLift,uFront; uniform vec4 uHole,uSim; uniform vec2 uMove; uniform vec4 uBlow;   // centre de l'explosion, temps, force
   uniform mat4 uB[13],uB2[13];   // pose du skin au départ, pose du skin à l'arrivée
   uniform vec2 uAv,uRot,uMouse,uOff,uWob;
   varying vec3 vC; varying float vA,vRot,vSize;
@@ -700,25 +701,43 @@ window.Constellation = (() => {
     float w=10.-p.z;
     vec2 s=p.xy*2.2/w; s.x/=uAspect; if(!amb)s+=uOff;
     vec2 d=s-uMouse; d.x*=uAspect; float l=length(d);
-    float f=(1.-smoothstep(0.,.3,l))*(1.-uHole.w);
+    float f=1.-smoothstep(0.,.3,l);
     d=d/(l+.0001)*f*(.1+aR.y*.16); d.x/=uAspect; s+=d;
-    // Trou noir (uHole : centre, durée, force) : chaque triangle tombe dedans en spirale, disparaît, puis repousse à sa place
-    float grow=1.,heat=0.;
-    if(uHole.w>.001){
-      vec2 h=s-uHole.xy; h.x*=uAspect; float L=length(h), q=(uHole.z-L*.4-aR.x*1.5)/(1.9+aR.z*1.7);
-      if(q>0.){
-        q=fract(q); float k=min(1.,q*1.6), e=pow(k,2.7), fly=smoothstep(0.,.12,k), back=smoothstep(.68,.98,q);
-        h=R(-e*(2.4+aR.y*1.8))*h*(1.-e); h.x/=uAspect;
-        s=mix(s,uHole.xy+h,uHole.w*(1.-step(1.,k))); w=mix(w,min(w,9.),e*uHole.w);
-        grow=mix(1.,k<1.?1.-e*.55:back,uHole.w); show=mix(show,k<1.?mix(show,.85*uLift,fly):show*back,uHole.w); heat=e*uHole.w*(1.-step(1.,k));
+    // Trou noir. uHole : centre, rayon, rotation. uSim : temps écoulé, charge, événement (1 remise à zéro, 2 explosion), actif
+    // Mode de chaque triangle : 0 à sa place, 1 aspiré, 2 soufflé puis de retour
+    float grow=1.,lit=0.,near=0.; oS=vec4(0.); oG=vec3(0.);
+    if(uSim.w>.5){
+      vec2 H=vec2(s.x*uAspect,s.y), X=aS.xy, V=aS.zw, C=uHole.xy; float m=aG.x, g=aG.y, dt=uSim.x; lit=aG.z;
+      if(uSim.z>.5&&uSim.z<1.5){ m=0.; lit=0.; }
+      if(m<.5){ X=H; V=vec2(0.); g=0.; }
+      vec2 o=X-C; float L=length(o)+.0001, turn=aR.x*6.2832*7.;
+      bool front=false;
+      if(uSim.z>1.5){
+        // Explosion : ce qui a été avalé jaillit, tout le reste est soufflé
+        vec2 d=o/L; bool full=m>.5&&m<1.5&&lit>.8&&L<.75;
+        if(full){ vec2 h=fract(sin(vec2(dot(aR,vec4(127.1,311.7,74.7,19.3)),dot(aR,vec4(269.5,183.3,246.1,91.7))))*43758.5453); d=vec2(cos(h.x*6.2832),sin(h.x*6.2832)); V=d*(.03+pow(h.y,1.25)*7.2)*uSim.y; }
+        else V=V*.3+d*(2.+aR.y*3.4)*uSim.y*exp(-L*.35);
+        m=2.; g=0.;
+      } else if((m<.5||m>1.5)&&uSim.y>fract(aR.z*7.3+aR.x*3.1)*mix(.55,1.,min(1.,L*.5))){ m=1.; g=0.; }
+      // Le disque se déplace d'un bloc avec la souris ; seuls les triangles encore loin suivent à leur rythme
+      if(m>.5&&m<1.5){ X+=uMove*(1.-smoothstep(uHole.z*6.,uHole.z*12.+.08,length(X-C+uMove))); o=X-C; L=length(o)+.0001;
+        g+=dt; float halo=step(aR.w,.16), rr=mix(1.6+pow(aR.y,1.5)*mix(2.2,4.4,uSim.y),1.2+aR.y*.45,halo), om=9./pow(1.6+aR.y*2.4,1.5), a=turn+uHole.w*om;
+        vec2 q=vec2(cos(a),sin(a)*mix(.3,1.,halo))*rr*uHole.z, qv=vec2(-sin(a),cos(a)*mix(.3,1.,halo))*rr*uHole.z*om; mat2 tilt=mat2(.94,-.34,.34,.94); q=tilt*q; qv=tilt*qv;
+        float k=mix(2.5,70.,smoothstep(0.,1.8,g)), in1=smoothstep(.6,1.8,g);
+        V+=((C+q-X)*k-(V-qv*in1)*1.9*sqrt(k)+vec2(-o.y,o.x)*k*.55*smoothstep(.1,.5,L))*dt; X+=V*dt;
+        lit+=(1.-lit)*(1.-exp(-dt*5.)); front=halo<.5&&sin(a)<0.; near=1.-smoothstep(uHole.z*4.,uHole.z*8.+.05,length(X-C));
+      } else if(m>1.5){
+        g+=dt; V*=exp(-dt*1.75); X+=V*dt; float b=smoothstep(.9,4.4,g); X+=(H-X)*(1.-exp(-b*b*b*34.*dt)); lit*=exp(-b*b*5.*dt); if(g>4.8){ m=0.; lit=0.; }
       }
+      oS=vec4(X,V); oG=vec3(m,g,lit);
+      s=vec2(X.x/uAspect,X.y); show=mix(show,.85*uLift,lit); w=mix(w,min(w,6.),lit); 
+      grow=mix(1.,.62,near); show*=mix(1.,mix(.8,.24,pow(uSim.y,.6))*(1.-.8*aR.y*aR.y*step(.16,aR.w)),near);
+      if((uFront>1.5&&!front)||(uFront>.5&&uFront<1.5&&front)) s=vec2(9.);
     }
-    // L'explosion pousse tout ce qu'elle rencontre (uShock : centre, temps, force)
-    if(uShock.w>.001){ vec2 o=s-uShock.xy; o.x*=uAspect; float l2=length(o)+.001; o=o/l2*uShock.w*exp(-uShock.z*2.3)*smoothstep(0.,.4,uShock.z*3.2-l2)*exp(-l2*.7)*(.7+aR.y*.6); o.x/=uAspect; s+=o; }
-    gl_Position=vec4(s*w,(w/15.-1.)*w,w);
+    gl_Position=vec4(s*w,(w/15.-1.)*w,w); w=mix(w,max(w,9.),lit);
     float depth=clamp(1.15-(w-7.)*.11,.22,1.1);
-    vSize=clamp((5.+aR.w*5.5)*uPx*(10./w)*(1.+f*.8+uPulse*.25),3.,40.)*grow;
-    gl_PointSize=vSize; vC=mix(aCA,aCB,t)+f*.25+heat*vec3(.1,.18,.25);
+    vSize=clamp((5.+aR.w*5.5)*uPx*(10./w)*(1.+f*.8+uPulse*.25)*grow,3.,40.);
+    gl_PointSize=vSize; vC=mix(aCA,aCB,t)+f*.25;
     vA=show*depth*(amb?.55:1.)*(.8+.25*sin(uT*(1.+aR.z*2.)+aR.x*30.));
     vRot=aR.x*6.283+uT*(aR.y-.5)*1.4+f*2.5;
   }`;
@@ -731,10 +750,6 @@ window.Constellation = (() => {
     float a=1.-smoothstep(0.,px*1.2,e); if(a<.02)discard;
     gl_FragColor=vec4(vC*a*vA*uAlpha,1.);
   }`;
-  // Réserve du trou noir : les triangles en orbite, puis projetés
-  const VP = `
-  precision highp float; attribute vec4 aX,aK; uniform float uAspect,uPx; varying vec3 vC; varying float vA,vRot,vSize;
-  void main(){ gl_Position=vec4(aX.x/uAspect,aX.y,0.,1.); vSize=aX.z*uPx; gl_PointSize=vSize; vC=aK.rgb; vA=aX.w; vRot=aK.w; }`;
   // Le trou noir : disque noir, anneau de lumière, halo. uB : temps depuis l'explosion
   const FH = `
   precision highp float; varying vec2 vQ; uniform float uAspect,uSize,uGlow,uB,uForce; uniform vec2 uAt,uFrom;
@@ -902,13 +917,13 @@ window.Constellation = (() => {
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
     return s;
   };
-  const program = (v, f) => {
+  const program = (v, f, keep) => {
     const p = gl.createProgram(), locs = {};
-    gl.attachShader(p, sh(gl.VERTEX_SHADER, v)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, f)); gl.linkProgram(p);
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, v)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, f)); if (keep) gl.transformFeedbackVaryings(p, keep, gl.INTERLEAVED_ATTRIBS); gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p));
     return { p, loc: k => locs[k] ??= gl.getUniformLocation(p, k) };
   };
-  const dots = program(VS, FS), mesh = program(VM, FM), black = program(VO, FO), glow = program(VQ, FE), blit = program(VQ, FB), type = program(VT, FT), lane = program(VL, FL), bits = program(VP, FS), hole = program(VQ, FH);
+  const dots = program(VS, FS, ['oS', 'oG']), mesh = program(VM, FM), black = program(VO, FO), glow = program(VQ, FE), blit = program(VQ, FB), type = program(VT, FT), lane = program(VL, FL), hole = program(VQ, FH);
   let cur; const use = (pr, vao) => { cur = pr; gl.useProgram(pr.p); gl.bindVertexArray(vao); };
   const u1 = (k, v) => gl.uniform1f(cur.loc(k), v), u2 = (k, a, b) => gl.uniform2f(cur.loc(k), a, b);
   const uBones = (m, k = 'uB[0]') => gl.uniformMatrix4fv(cur.loc(k), false, m);
@@ -967,75 +982,47 @@ window.Constellation = (() => {
   const LIVE = Object.values(STAGES).filter(s => s.anim); LIVE.forEach(s => { s.clock = 0; });
   const sm = [9, 9], lk = [0, 0], mix = (a, b, t) => a + (b - a) * t;
 
-  /* ---------- Appui long dans le vide : un mini trou noir aspire tout, se charge, puis explose quand on relâche ---------- */
-  // max : le plus de triangles qu'il peut retenir, full : secondes pour les avoir tous, size : rayon du trou vide et plein, blast : vitesses de l'explosion
-  const HOLE = { max: small ? 1100 : 2800, full: 4, size: [.026, .072], blast: [.04, 5.4] };
+  /* ---------- Appui long dans le vide : un mini trou noir avale les triangles du site, puis souffle tout quand on relâche ---------- */
+  // full : secondes pour tout avaler, size : rayon du trou vide et plein, force : souffle après un appui bref et à pleine charge
+  const HOLE = { full: 20, size: [.024, .085], force: [.3, 1] };
   const pit = (() => {
-    const n = Math.round(HOLE.max * 1.5), out = new Float32Array(n * 8), b = buf(out), vao = gl.createVertexArray();
-    gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, b);
-    [['aX', 0], ['aK', 16]].forEach(([k, off]) => { const l = gl.getAttribLocation(bits.p, k); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 4, gl.FLOAT, false, 32, off); });
-    // on : 0 libre, 1 en orbite, 2 projeté
-    const all = Array.from({ length: n }, () => ({ on: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, a: 0, r: 0, halo: false, t: 0, life: 1, s: 5 + rnd() * 5, rot: rnd() * 6.283, w: (rnd() - .5) * 5, c: any() }));
-    const c = [0, 0], g = [0, 0], shock = { x: 0, y: 0, t: 9, f: 0 }; let phase = 0, held = 0, stock = 0, next = 0, close = 0, count = 0, R0 = 0;
-    const me = { pull: 0, age: 0, back: 0, front: 0, glow: 0, size: 0, c, g, shock };
+    const state2 = [0, 1].map(() => buf(new Float32Array(N * 7))), tf = gl.createTransformFeedback(), c = [0, 0], move = [0, 0], me = { live: false, eat: 0, calm: 0, blow: 0, at: [0, 0] };
+    let phase = 0, held = 0, close = 0, spin = 0, since = 9, force = 0, ev = 0, turn = 0, size = 0, pop = 0, eff = 0, step = 0;
+    const u4 = (k, ...v) => gl.uniform4f(cur.loc(k), ...v), ss = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
     me.step = (dt, asp) => {
-      const m = state.grab, fit = Math.min(1, .42 + asp * .42);
-      shock.t += dt;
-      if (m && phase !== 1) {
-        if (phase === 2) boom(asp);
-        phase = 1; held = stock = 0; c[0] = m[0] * asp; c[1] = m[1];
-        if (me.pull < .02) { me.age = 0; g[0] = c[0]; g[1] = c[1]; }   // sinon les triangles déjà en route continuent
-      }
-      if (!phase && !count && me.pull < .001) { me.pull = 0; return; }
-      if (m) { const k = 1 - Math.exp(-dt * 18); c[0] = mix(c[0], m[0] * asp, k); c[1] = mix(c[1], m[1], k); }
-      { const k = 1 - Math.exp(-dt * 16); g[0] = mix(g[0], c[0], k); g[1] = mix(g[1], c[1], k); }
+      const m = state.grab, fit = Math.min(1, .45 + asp * .4); since += dt; step = dt;
+      if (m && phase !== 1) { if (!phase) { held = 0; c[0] = m[0] * asp; c[1] = m[1]; if (!me.live) ev = 1; } phase = 1; me.live = true; }
       if (!m && phase === 1) { phase = 2; close = 0; }
-      // La force d'aspiration monte vite et retombe doucement : chacun revient à sa place
-      me.pull = mix(me.pull, phase ? 1 : 0, 1 - Math.exp(-dt * (phase ? 5 : 2.4))); if (phase === 1) { me.age += dt; held += dt; }
-      const load = Math.min(1, held / HOLE.full), born = Math.min(1, held / .35), pop = 1 - Math.pow(1 - born, 3);
-      if (phase) R0 = mix(HOLE.size[0], HOLE.size[1], 1 - Math.pow(1 - load, 1.6)) * fit;
-      let squash = 1; if (phase === 2) { close += dt; squash = Math.max(0, 1 - close / .13); squash *= squash; }   // il s'effondre juste avant d'exploser
-      me.size = phase ? R0 * pop * squash : 0; me.glow = phase ? pop : 0;
-      if (phase === 1) for (const want = Math.floor(HOLE.max * Math.min(1, Math.max(0, held - .15) / HOLE.full)); stock < want;) {
-        let k = 0; while (k < n && all[next].on) { next = (next + 1) % n; k++; } if (k >= n) break;
-        const o = all[next]; o.on = 1; o.t = 0; o.halo = rnd() < .24; o.a = rnd() * 6.283; o.r = o.halo ? 1.22 + rnd() * rnd() * .5 : 1.55 + Math.pow(rnd(), 1.5) * 2.5; o.z = 0; stock++;
+      if (!me.live) return;
+      move[0] = move[1] = 0; if (m) { move[0] = m[0] * asp - c[0]; move[1] = m[1] - c[1]; c[0] += move[0]; c[1] += move[1]; }
+      if (phase === 1) held += dt;
+      eff = phase ? Math.pow(Math.min(1, held / HOLE.full), .75) : 0; pop = 1 - Math.pow(1 - Math.min(1, held / .4), 3); spin += dt * (1 + eff * .4);
+      let squash = 1; if (phase === 2) { close += dt; squash = Math.max(0, 1 - close / .14); }   // il s'effondre juste avant d'exploser
+      size = phase ? mix(HOLE.size[0], HOLE.size[1], Math.pow(eff, .7)) * fit * pop * squash * squash : 0;
+      if (phase === 2 && close >= .14) {
+        phase = 0; since = 0; ev = 2; me.at = [...c]; force = mix(HOLE.force[0], HOLE.force[1], Math.pow(eff, .55)); state.gust = [c[0] / asp, c[1], force]; state.onBang?.(c[0] / asp, c[1], force);
       }
-      const ring = R0 * (phase === 2 ? .12 + .88 * squash : 1); let lo = 0, hi = n; count = 0;
-      const put = (x, y, size, a, o, hot, front) => { const j = (front ? --hi : lo++) * 8; out[j] = x; out[j + 1] = y; out[j + 2] = size; out[j + 3] = a; for (let q = 0; q < 3; q++) out[j + 4 + q] = o.c[q] + (1 - o.c[q]) * hot; out[j + 7] = o.rot; };
-      for (const o of all) {
-        if (!o.on) continue; count++; o.t += dt; o.rot += o.w * dt;
-        if (o.on === 1) {
-          const u = Math.min(1, o.t / .7), far = 1 + (1 - u) * (1 - u) * 1.9, rr = o.r * far * ring; o.a -= dt * (8.5 + load * 4) / Math.pow(o.r * far, 1.5);
-          const X = Math.cos(o.a) * rr, Y = Math.sin(o.a) * rr * (o.halo ? 1 : .3); o.x = c[0] + X * .94 - Y * -.34; o.y = c[1] + Y * .94 + X * -.34;
-          put(o.x, o.y, o.s * (o.halo ? .62 : .78) * fit, u * (o.halo ? .42 : .6) * (1 - load * .5), o, .34 * Math.max(0, 1.9 - o.r), !o.halo && Math.sin(o.a) < 0);
-        } else {
-          const drag = Math.exp(-dt * 1.75); o.vx *= drag; o.vy *= drag; o.vz *= drag; o.x += o.vx * dt; o.y += o.vy * dt; o.z += o.vz * dt;
-          const q = 1 - o.t / o.life; if (q <= 0) { o.on = 0; continue; }
-          put(o.x, o.y, o.s * Math.min(2.6, Math.max(.45, 1 + o.z)), Math.min(1, q * 1.7) * .85, o, Math.exp(-o.t * 3.5) * .8, true);
-        }
-      }
-      if (phase === 2 && close >= .13) boom(asp);
-      gl.bindBuffer(gl.ARRAY_BUFFER, b);
-      if (lo) gl.bufferSubData(gl.ARRAY_BUFFER, 0, out, 0, lo * 8); if (hi < n) gl.bufferSubData(gl.ARRAY_BUFFER, hi * 32, out, hi * 8);
-      me.back = lo; me.front = hi; me.n = n;
+      // eat : ce qui a disparu du décor (skin, lumières). calm : la chute s'arrête tant que tout n'est pas revenu
+      if (phase) { me.eat = mix(me.eat, Math.max(me.eat, eff), 1 - Math.exp(-dt * 6)); me.calm = mix(me.calm, 1, 1 - Math.exp(-dt * 4)); }
+      else { if (since > 1.8) me.eat *= Math.exp(-dt * 2.2 * ss(1.8, 3.4, since)); if (since > 3.6) me.calm *= Math.exp(-dt * 2.4); if (since > 5.4) { me.live = false; me.eat = me.calm = 0; } }
+      me.blow = since < 4 ? (1 - Math.exp(-since * 3.2)) * (1 - ss(.9, 3, since)) * force : 0;
     };
-    const boom = asp => {
-      const f = stock / HOLE.max, amp = (.3 + .7 * Math.sqrt(f)) * Math.min(1, .5 + asp * .35); phase = 0; Object.assign(shock, { x: c[0], y: c[1], t: 0, f });
-      for (const o of all) if (o.on === 1) {
-        const a = rnd() * 6.283, v = (HOLE.blast[0] + Math.pow(rnd(), 1.1) * (HOLE.blast[1] - HOLE.blast[0])) * amp;
-        o.on = 2; o.t = 0; o.life = 1.5 + rnd() * 2.4; o.vx = Math.cos(a) * v; o.vy = Math.sin(a) * v; o.z = 0; o.vz = (rnd() - .4) * 2.6 * amp;
-      }
-    };
-    me.draw = (asp, dpr) => {
-      const flash = shock.t < 1.8 ? shock.t : -1; if (!count && !me.size && flash < 0) return;
-      gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND);
-      const dots = (from, k) => { if (k <= 0) return; use(bits, vao); u1('uAspect', asp); u1('uPx', dpr); u1('uAlpha', 1); u1('uLine', dpr); gl.drawArrays(gl.POINTS, from, k); };
-      dots(0, me.back);
-      if (me.size || flash >= 0) {
-        use(hole, vQuad[2]); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); u1('uAspect', asp); u1('uSize', me.size); u1('uGlow', me.glow); u2('uAt', c[0] / asp, c[1]); u1('uB', flash); u1('uForce', shock.f); u2('uFrom', shock.x / asp, shock.y);
+    const read = () => { gl.bindBuffer(gl.ARRAY_BUFFER, state2[turn]); [['aS', 4, 0], ['aG', 3, 16]].forEach(([n, k, o]) => { const l = gl.getAttribLocation(dots.p, n); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, k, gl.FLOAT, false, 28, o); }); gl.bindBuffer(gl.ARRAY_BUFFER, null); };
+    // Dessine tous les triangles ; le nouvel état de chacun est écrit en même temps dans l'autre tampon
+    me.points = asp => {
+      read(); u4('uSim', step, ev === 2 ? force : eff, ev, me.live ? 1 : 0); u4('uHole', c[0], c[1], size, spin); u2('uMove', ...move); u1('uFront', phase ? 1 : 0);
+      if (!me.live) { gl.drawArrays(gl.POINTS, 0, N); return; }
+      gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, tf); gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, state2[1 - turn]);
+      gl.beginTransformFeedback(gl.POINTS); gl.drawArrays(gl.POINTS, 0, N); gl.endTransformFeedback();
+      gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null); gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null); turn = 1 - turn; ev = 0;
+      const flash = since < 1.8 ? since : -1;
+      if (size || flash >= 0) {
+        gl.disable(gl.DEPTH_TEST); use(hole, vQuad[2]); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        u1('uAspect', asp); u1('uSize', size); u1('uGlow', pop); u2('uAt', c[0] / asp, c[1]); u1('uB', flash); u1('uForce', force); u2('uFrom', me.at[0] / asp, me.at[1]);
         gl.drawArrays(gl.TRIANGLES, 0, 3); gl.blendFunc(gl.ONE, gl.ONE);
+        if (phase) { use(dots, vDots); read(); u4('uSim', 0, eff, 0, 1); u2('uMove', 0, 0); u1('uFront', 2); gl.drawArrays(gl.POINTS, 0, N); }   // l'avant du disque passe devant le trou
+        gl.enable(gl.DEPTH_TEST);
       }
-      dots(me.front, me.n - me.front); gl.enable(gl.DEPTH_TEST);
     };
     return me;
   })();
@@ -1077,13 +1064,13 @@ window.Constellation = (() => {
     // Plus on défile vite, plus la chute accélère
     const spd = Math.min(1, Math.abs(state.vel) / 22);
     walk = mix(walk, spd * .85, 1 - Math.exp(-dt * 6));
-    const falls = (A.fall ? 1 - e : 0) + (B.fall ? e : 0); if (!state.still) fall += dt * falls * (2.6 + walk * 12) * (1 - pit.pull);   // le trou noir retient la chute
+    const falls = (A.fall ? 1 - e : 0) + (B.fall ? e : 0); if (!state.still) fall += dt * falls * (2.6 + walk * 12) * (1 - pit.calm);
     // Horloge des formes qui tournent : elle n'avance que sur une section qui tourne
     if (!state.still) spinT += dt * ((A.spin ? 1 - e : 0) + (B.spin ? e : 0));
     for (const j of [0, 1]) { sm[j] = mix(sm[j], state.mouse[j], 1 - Math.exp(-dt * 12)); lk[j] = mix(lk[j], state.look[j], 1 - Math.exp(-dt * 4)); }
 
     const asp = W / H, mob = W < 900, t = state.still ? 4 : time;
-    pit.step(dt, asp);
+    pit.step(dt, asp); const left = 1 - pit.eat, blow = pit.blow;
     const ox = s => mob ? 0 : s.x, oy = s => mob && !s.fixed ? .42 : s.y * .1;
     const sc = s => s.fixed ? 1 : s.s * (mob ? Math.min(.62, asp * (s.av ? .95 : 1.05) * (s.m || 1)) : Math.min(1, asp / 1.65));
     const ry = s => s.ry - (s.fixed ? lk[0] * .06 : lk[0] * .45) + (s.fixed ? 0 : s.spin ? spinT * s.spin + (s.phase || 0) : Math.sin(t * .4) * .12);
@@ -1091,7 +1078,7 @@ window.Constellation = (() => {
 
     // Le vrai skin apparaît quand les triangles l'ont formé, et se dissout en quittant la section
     const st = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
-    const vis = !ready ? 0 : Math.min(st((state.intro - .62) / .38), Math.max(A.av ? 1 - st(k / .34) : 0, B.av ? st((k - .62) / .38) : 0));
+    const whole = !ready ? 0 : Math.min(st((state.intro - .62) / .38), Math.max(A.av ? 1 - st(k / .34) : 0, B.av ? st((k - .62) / .38) : 0)), vis = whole * left;   // whole : les objets, vis : le skin, que le trou noir avale
     const pose = s => s.av ? F.pose(t, s.wave, 1 + walk * 1.6, state.break, lk).slice() : null, bA = pose(A), bB = pose(B);
     // De l'accueil au contact, le skin est des deux côtés : chacun garde sa pose
     const [body, bones] = A.av && (!B.av || k < .5) ? [A, bA] : [B, bB];
@@ -1116,24 +1103,30 @@ window.Constellation = (() => {
     if (blast > 0 && blast < 2.5 && !state.still) { const m = lum * Math.exp(-blast * 2.6) * .055; off[0] += Math.sin(time * 71) * m * .6; off[1] += Math.sin(time * 83 + 1) * m; }
     if (blast >= 0 && !boomed && lum > .5) state.onBoom?.(); boomed = blast >= 0;
 
+    // Le souffle emporte aussi le skin et la scène Luau, puis les ramène
+    let offR = off; if (blow > .001) { const dx = off[0] * asp - pit.at[0], dy = off[1] - pit.at[1], d = Math.hypot(dx, dy) + .001; offR = [off[0] + dx / d * blow * .7 / asp, off[1] + dy / d * blow * .7]; }
     gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    if (vis > 0) {
+    if (whole > 0) {
       const part = ([from, n]) => gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_SHORT, from * 2), tint = c => gl.uniform4f(cur.loc('uTint'), ...c);
       gl.disable(gl.BLEND); use(mesh, vMesh);
-      u1('uUnit', 1 / unit); u1('uAspect', asp); u1('uScale', scale); u1('uVis', vis); u2('uOff', ...off); u2('uRot', ...rot);
+      u1('uUnit', 1 / unit); u1('uAspect', asp); u1('uScale', scale); u1('uVis', vis); u2('uOff', ...offR); u2('uRot', ...rot);
       uBones(bones); u1('uOrder', 0); u1('uChrome', 0); tint([0, 0, 0, 0]); part(F.D.ranges.skin);
       if (body.fall) {
         const un = 10 / 2.2 / scale;
+        if (state.gust) { F.blast([(state.gust[0] - off[0]) * asp * un, (state.gust[1] - off[1]) * un], state.gust[2]); }
         F.update(state.still ? 0 : dt, t, 1 + walk * 6, [(sm[0] - off[0]) * asp * un, (sm[1] - off[1]) * un]);
         u2('uRot', -lk[1] * .06, -lk[0] * .1);
+        u1('uVis', whole); u2('uOff', ...off);
         for (const o of F.props) { uBones(o.m); tint(o.tint); u1('uChrome', o.chrome); part(F.D.ranges[o.kind]); }
       }
     }
 
+    state.gust = null;
+
     // Section Luau : le skin court sur place, puis se désintègre dans l'ordre choisi
-    const Rn = STAGES.code, seen = !ready || !Rn.show ? 0 : Math.min(Rn.show, A === Rn ? 1 - st(k / .34) : B === Rn ? st((k - .62) / .38) : 0);
+    const Rn = STAGES.code, seen = !ready || !Rn.show ? 0 : Math.min(Rn.show, A === Rn ? 1 - st(k / .34) : B === Rn ? st((k - .62) / .38) : 0) * left;
     if (seen > 0) {
-      gl.disable(gl.BLEND); use(mesh, vMesh); u1('uUnit', 1 / unit); u1('uAspect', asp); u1('uScale', scale); u1('uVis', seen); u2('uOff', ...off); u2('uRot', ...rot);
+      gl.disable(gl.BLEND); use(mesh, vMesh); u1('uUnit', 1 / unit); u1('uAspect', asp); u1('uScale', scale); u1('uVis', seen); u2('uOff', ...offR); u2('uRot', ...rot);
       uBones(Rn.bones); u1('uOrder', Rn.gone); u2('uSpan', Rn.low, Rn.high); u1('uChrome', 0); gl.uniform4f(cur.loc('uTint'), 0, 0, 0, 0); gl.drawElements(gl.TRIANGLES, F.D.ranges.skin[1], gl.UNSIGNED_SHORT, F.D.ranges.skin[0] * 2);
       gl.enable(gl.BLEND); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE); gl.depthMask(false);
       if (Rn.leg.a > .01) { gl.depthMask(true); gl.colorMask(false, false, false, false); gl.frontFace(gl.CW); u1('uVis', seen); uBones(Rn.leg.bones); const leg = () => gl.drawElements(gl.TRIANGLES, F.D.ranges.skin[1], gl.UNSIGNED_SHORT, F.D.ranges.skin[0] * 2); leg(); gl.colorMask(true, true, true, true); gl.depthMask(false); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); gl.blendColor(0, 0, 0, Rn.leg.a); leg(); gl.frontFace(gl.CCW); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE); }
@@ -1142,13 +1135,13 @@ window.Constellation = (() => {
     }
 
     if ((A === Rn || B === Rn) && Rn.road * Rn.near > .003) {
-      gl.enable(gl.BLEND); gl.depthMask(false); use(lane, vLane); u1('uAspect', asp); u1('uScale', scale); u2('uOff', ...off); u2('uRot', ...rot);
-      u1('uDist', Rn.dist); u1('uRush', Rn.rush); u1('uSmear', Rn.smear); u1('uShow', Rn.road * Rn.near); u1('uT', t % 600); u2('uWay', ...Rn.way); u2('uTilt', ...Rn.tilt); u1('uDot', dpr * Math.max(.8, scale));
+      gl.enable(gl.BLEND); gl.depthMask(false); use(lane, vLane); u1('uAspect', asp); u1('uScale', scale); u2('uOff', ...offR); u2('uRot', ...rot);
+      u1('uDist', Rn.dist); u1('uRush', Rn.rush); u1('uSmear', Rn.smear); u1('uShow', Rn.road * Rn.near * left); u1('uT', t % 600); u2('uWay', ...Rn.way); u2('uTilt', ...Rn.tilt); u1('uDot', dpr * Math.max(.8, scale));
       const n = Rn.path.length / 5; u1('uLines', 0); gl.drawArrays(gl.POINTS, 0, n); u1('uLines', 1); gl.drawArrays(gl.LINES, 0, n); gl.depthMask(true);
     }
 
     // Dès que la map se transforme, ses volumes rétrécissent et laissent passer les triangles
-    const Mp = STAGES.map, full = A === Mp ? 1 - st(k / .12) : B === Mp ? st((k - .85) / .15) : 0;
+    const Mp = STAGES.map, full = (A === Mp ? 1 - st(k / .12) : B === Mp ? st((k - .85) / .15) : 0) * Math.max(0, 1 - pit.eat * 4) * (1 - Math.min(1, blow * 4));
     if (full > 0) {
       const n = Mp.block(Mp.clock, full);
       gl.disable(gl.BLEND); use(black, vBlack); gl.bindBuffer(gl.ARRAY_BUFFER, bBlack); gl.bufferSubData(gl.ARRAY_BUFFER, 0, Mp.solid, 0, n * 3);
@@ -1157,7 +1150,7 @@ window.Constellation = (() => {
 
     if (lum > .004) {
       gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, lightBuf); gl.viewport(0, 0, lw, lh); use(glow, vQuad[0]);
-      u1('uT', t % 600); u1('uAspect', asp); u1('uScale', scale); u1('uLoad', Vx.load); u1('uHush', Vx.hush); u1('uB', Vx.blast); u1('uG', lum); u1('uTurn', rot[1]); u2('uOff', ...off); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      u1('uT', t % 600); u1('uAspect', asp); u1('uScale', scale); u1('uLoad', Vx.load); u1('uHush', Vx.hush); u1('uB', Vx.blast); u1('uG', lum * left); u1('uTurn', rot[1]); u2('uOff', ...off); gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height); gl.enable(gl.BLEND); use(blit, vQuad[1]);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, lightTex); gl.uniform1i(cur.loc('uTex'), 1); u1('uT', t % 10); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.activeTexture(gl.TEXTURE0);
       gl.enable(gl.DEPTH_TEST);
@@ -1169,16 +1162,14 @@ window.Constellation = (() => {
     u1('uT', t); u1('uMix', k); u1('uIntro', state.intro); u1('uBreak', state.break); u1('uPulse', state.pulse + (A.kick || 0) * (1 - e) + (B.kick || 0) * e); u1('uPx', dpr * mix(A.px || 1, B.px || 1, e)); u1('uJit', mix(A.jit ?? 1, B.jit ?? 1, e)); u1('uLine', dpr);
     u1('uAspect', asp); u1('uDrift', drift); u1('uVis', vis); u1('uFall', fall); u1('uWind', A.av && B.av ? mix(A.fall ? 1 : .3, B.fall ? 1 : .3, e) : A.fall || B.fall ? 1 : .3);
     u2('uAv', A.av, B.av); u2('uWob', A.wob, B.wob); u2('uMouse', sm[0], sm[1]);
-    gl.uniform4f(cur.loc('uHole'), pit.g[0] / asp, pit.g[1], pit.age, pit.pull); gl.uniform4f(cur.loc('uShock'), pit.shock.x / asp, pit.shock.y, pit.shock.t, pit.shock.t < 3 ? .12 + pit.shock.f * .5 : 0);
     u1('uScale', scale); u1('uAlpha', mix(al(A), al(B), e)); u1('uLift', Math.min(2.6, Math.max(1, .75 / mix(al(A), al(B), e)))); u2('uOff', ...off); u2('uRot', ...rot);
-    gl.drawArrays(gl.POINTS, 0, N);
+    pit.points(asp);
 
     if ((A === Rn || B === Rn) && Rn.crisp > 0 && Rn.t > 0) {
       gl.disable(gl.DEPTH_TEST); use(type, vType); gl.uniform1i(cur.loc('uTex'), 2); gl.uniform1fv(cur.loc('uStart[0]'), Rn.starts);
-      u1('uAspect', asp); u1('uScale', scale); u2('uOff', ...off); u2('uRot', ...rot); u1('uT', Rn.t); u1('uCols', Rn.cols); u1('uLine', Rn.line); u1('uBusy', Rn.busy); u1('uCrisp', Rn.crisp * state.intro);
+      u1('uAspect', asp); u1('uScale', scale); u2('uOff', ...offR); u2('uRot', ...rot); u1('uT', Rn.t); u1('uCols', Rn.cols); u1('uLine', Rn.line); u1('uBusy', Rn.busy); u1('uCrisp', Rn.crisp * state.intro * left);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.enable(gl.DEPTH_TEST);
     }
-    pit.draw(asp, dpr);
   };
 
   return {

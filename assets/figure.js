@@ -68,7 +68,7 @@ window.Figure = (() => {
   /* ---------- Objets autour du personnage ---------- */
   const small = innerWidth < 900, rnd = (a, b) => a + Math.random() * (b - a);
     const NONE = [0, 0, 0, 0], kx = small ? .82 : 1;
-  const prop = o => ({ ox: 0, oy: 0, vx: 0, vy: 0, spin: 0, chrome: 1, rx: rnd(0, 6), ry: rnd(0, 6), tint: NONE, ...o });
+  const prop = o => ({ wx: 0, wy: 0, bx: 0, by: 0, bt: 9, ox: 0, oy: 0, vx: 0, vy: 0, spin: 0, chrome: 1, rx: rnd(0, 6), ry: rnd(0, 6), tint: NONE, ...o });
   const props = [
     prop({ kind: 'blender', hold: 1, x: -2.4 * kx, y: 2.15, z: .2, s: .62, ph: 0 }),
     prop({ kind: 'lua', hold: 1, x: 1.95 * kx, y: -1.95, z: .5, s: .55, ph: 2 })
@@ -80,17 +80,24 @@ window.Figure = (() => {
   ['code0', 'code1', 'code2', 'code3'].forEach((kind, i) =>
     props.push(prop({ kind, flat: 1, chrome: .55, x: (i % 2 ? -1 : 1) * rnd(1.4, 2.6) * kx, y: -6 + i * 3.5, z: rnd(-3.2, -1.6), s: small ? .7 : 1, v: rnd(.7, 1), ph: i })));
 
+  // Souffle du trou noir : chaque objet part à l'opposé, puis revient sans rebond
+  const blast = (from, f) => props.forEach(p => {
+    const k = 10 / (10 - p.z), dx = (p.x + p.ox + p.bx) * k - from[0], dy = (p.y + p.oy + p.by) * k - from[1], d = Math.hypot(dx, dy) || 1, v = f * rnd(9, 15) * Math.exp(-d * .07);
+    p.wx += dx / d * v; p.wy += dy / d * v; p.bt = 0; p.spin += f * rnd(3, 8);
+  });
+
   // dt, vitesse de chute, souris par rapport au personnage, écran -> unités du monde
   const update = (dt, t, speed, mouse) => props.forEach(p => {
     if (!p.hold) { p.y += dt * speed * p.v; if (p.y > 7) { p.y -= 14; p.ox = p.oy = p.vx = p.vy = 0; } }
     const k = 10 / (10 - p.z), dx = (p.x + p.ox) * k - mouse[0], dy = (p.y + p.oy) * k - mouse[1], d = Math.hypot(dx, dy) || 1, near = Math.max(0, 1 - d / 1.5);
     if (near > 0) { p.vx += dx / d * near * dt * 34; p.vy += dy / d * near * dt * 34; p.spin += near * dt * 16; }
     p.vx += (-p.ox * 9 - p.vx * 3) * dt; p.vy += (-p.oy * 9 - p.vy * 3) * dt; p.ox += p.vx * dt; p.oy += p.vy * dt; p.spin *= Math.exp(-dt * 1.3);
+    if (p.bt < 6) { p.bt += dt; const q = Math.min(1, Math.max(0, (p.bt - .8) / 3)), r = Math.exp(-q * q * (3 - 2 * q) * 5 * dt), s = Math.exp(-dt * 1.7); p.wx *= s; p.wy *= s; p.bx = (p.bx + p.wx * dt) * r; p.by = (p.by + p.wy * dt) * r; } else p.bx = p.by = p.wx = p.wy = 0;
     p.rx += dt * (.5 + speed * .14 + p.spin) * (p.flat ? 0 : 1); p.ry += dt * (.4 + speed * .1 + p.spin);
     const rot = p.hold ? [Math.sin(t * .9 + p.ph) * .2, Math.sin(t * .7 + p.ph) * .5 + p.spin * .5, Math.sin(t * .6 + p.ph) * .12]
       : p.flat ? [0, Math.sin(t * .5 + p.ph) * .3, p.spin * .2] : [p.rx, p.ry, 0];
-    p.m = mul(T(p.x + p.ox, p.y + p.oy + (p.hold ? Math.sin(t * 1.2 + p.ph) * .18 : 0), p.z), mul(R(...rot), S(p.s)));
+    p.m = mul(T(p.x + p.ox + p.bx, p.y + p.oy + p.by + (p.hold ? Math.sin(t * 1.2 + p.ph) * .18 : 0), p.z), mul(R(...rot), S(p.s)));
   });
 
-  return { D, points, colors, suzanne, pose, rig, props, update, count: BONES.length, verts: bytes(D.verts), index: new Uint16Array(bytes(D.index).buffer) };
+  return { D, points, colors, suzanne, pose, rig, props, update, blast, count: BONES.length, verts: bytes(D.verts), index: new Uint16Array(bytes(D.index).buffer) };
 })();
