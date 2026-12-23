@@ -96,7 +96,25 @@ const breakAvatar = () => {
     .to(K.state, { break: 0, duration: reduce ? .01 : 1.1, ease: 'back.out(1.3)' }, '+=.45');
 };
 $('#reset').addEventListener('click', breakAvatar);
+// Appui long dans le vide : un mini trou noir s'ouvre sous la souris ou le doigt, et explose quand on relâche (voir HOLE dans constellation.js)
+let gathered = false;   // vrai si le clic qui arrive est la fin d'un appui long
+if (K && !reduce) {
+  const root = document.documentElement, at = e => [e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2];
+  let id = null, spot, timer;
+  const drop = () => { clearTimeout(timer); id = null; K.state.grab = null; root.classList.remove('hold'); };
+  addEventListener('pointerdown', e => {
+    gathered = false;
+    if (id !== null || e.button || !e.isPrimary || e.clientX >= root.clientWidth || e.target.closest?.('a,button,input,label,dialog,video,img,h1,h2,h3,p,li,.level,.nav')) return;
+    id = e.pointerId; spot = at(e); root.classList.add('hold');
+    // Au doigt on attend un peu plus, pour ne pas gêner le défilement
+    timer = setTimeout(() => { gathered = true; K.state.grab = spot; }, e.pointerType === 'mouse' ? 170 : 280);
+  });
+  addEventListener('pointermove', e => { if (e.pointerId !== id) return; spot = at(e); if (K.state.grab) K.state.grab = spot; });
+  for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => { if (e.pointerId === id) drop(); });
+  addEventListener('blur', drop); document.addEventListener('visibilitychange', drop);
+}
 addEventListener('click', e => {
+  if (gathered) { gathered = false; return; }
   if (!K || e.target.closest('a,button,h1,h2,p')) return;
   const [cx, cy] = K.center();
   if (Math.abs(e.clientX / innerWidth - cx) < .2 && Math.abs(e.clientY / innerHeight - cy) < .4) breakAvatar();

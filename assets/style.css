@@ -19,6 +19,8 @@ ul{list-style:none}
 .skip:focus{transform:none}
 
 #constellation{position:fixed;inset:0;width:100%;height:100%;z-index:0}
+/* Appui long dans le vide : on ne sélectionne pas le texte pendant ce temps */
+.hold body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #follower{position:fixed;left:-14px;top:-14px;width:28px;height:28px;z-index:40;pointer-events:none;opacity:0;overflow:visible}
 #follower path{fill:transparent;stroke:var(--saffron);stroke-width:1.5;stroke-linejoin:round;vector-effect:non-scaling-stroke;transition:stroke .3s,fill .3s}
 #follower.on path{stroke:var(--iris);fill:rgb(47 107 255/.25)}
