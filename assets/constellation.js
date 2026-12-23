@@ -8,54 +8,42 @@ window.Constellation = (() => {
   const N = 11000;                           // au maximum : power en retire si l'appareil ralentit
   const AMB = Math.round(N * .05);           // triangles d'ambiance, toujours dispersés
   const M = N - AMB;
-  // live : triangles animés, hop : 2 = chaque forme est recalculée en deux fois. Réglés par power
-  // flow : part affichée, qui glisse vers le réglage. Les BAND derniers triangles gardés sont en fondu
-  const BAND = 1600; let flow = small ? .45 : 1, live = small ? Math.round(M * .45) : M, hop = 1, turn = 0;
+  // live : triangles animés dessinés. flow : part affichée, qui glisse vers le réglage de power. Les BAND derniers triangles gardés sont en fondu
+  const BAND = 1600; let flow = small ? .6 : 1, live = M;
 
   /* ---------- Puissance de l'appareil ---------- */
-  // Priorité à la fluidité : si des images sautent, on retire des triangles ; si tout est fluide, on en remet.
-  // Chaque section garde son propre réglage, car certaines formes sont bien plus lourdes que d'autres.
-  // Si c'est le calcul des formes qui ralentit, on baisse la section. Sinon c'est le dessin : on descend DRAW (part des triangles, netteté).
+  // Priorité à la fluidité : si des images sautent, on descend d'un niveau ; si tout est fluide, on remonte vers la qualité maximale.
+  // LEVELS : [part des triangles, netteté]. Chaque section garde son niveau, car certaines sont plus lourdes à dessiner
   const power = (() => {
-    const START = small ? .45 : 1, MIN = .3, GOAL = 1000 / 60, DRAW = [[1, 1], [.75, .9], [.55, .75], [.42, .65], [.3, .55]];
+    const LEVELS = [[1, 1], [.8, 1], [.6, 1], [.6, .85], [.45, .75], [.35, .65], [.3, .55]], START = small ? 2 : 0, GOAL = 1000 / 60;
     const mid = a => a.sort((x, y) => x - y)[a.length >> 1], zones = {};
-    let d = 0, times = [], costs = [], sum = 0, beat = GOAL, late = 0, calmD = 0, waitD = 8, probe = false, settle = false, trial = null, zone = '';
-    const me = { hop: 1, share: START, sharp: 1, now: START, fps: 0, cost: 0, zones };   // now : part vraiment affichée
-    const clear = () => { times = []; costs = []; sum = 0; };
+    let times = [], sum = 0, beat = GOAL, late = 0, settle = false, trial = null, zone = '-';
+    const me = { share: LEVELS[START][0], sharp: 1, fps: 0, zones };
+    const clear = () => { times = []; sum = 0; };
     // Section jamais vue : si une autre a déjà ralenti, on part directement aussi bas qu'elle
-    const first = name => name ? Math.min(START, ...Object.values(zones).filter(z => z.slow).map(z => z.share)) : START;
-    // ms : temps réel depuis l'image précédente, cost : temps passé à calculer les formes, name : forme à l'écran
-    me.tick = (ms, cost, name) => {
-      const z = zones[name] ??= { share: first(name), hop: 1, cap: 1e9, slow: 0, calm: 0 };
-      if (name !== zone) { zone = name; late = 0; settle = true; clear(); }
+    const first = () => Math.max(START, ...Object.values(zones).filter(z => z.slow).map(z => z.level));
+    // ms : temps réel depuis l'image précédente, name : forme à l'écran
+    me.tick = (ms, name) => {
+      const z = zones[name] ??= { level: first(), slow: false, calm: 0, wait: 2, probe: false };
+      if (name !== zone) { zone = name; late = 0; settle = true; trial = null; clear(); }
       else if (!(ms > 0) || ms > 250) clear();   // onglet en pause : on oublie
-      else {
-        times.push(ms); costs.push(cost); sum += ms;
-        if (sum >= 300 && times.length >= 6) judge(z);
-      }
-      me.hop = z.hop; me.share = Math.min(z.share, DRAW[d][0]); me.sharp = DRAW[d][1];
+      else { times.push(ms); if ((sum += ms) >= 300 && times.length >= 6) judge(z); }
+      [me.share, me.sharp] = LEVELS[z.level];
     };
     const judge = z => {
-      const n = times.length, avg = (sum - Math.max(...times)) / (n - 1), load = mid(costs), half = mid(times);   // une saccade isolée ne compte pas
+      const n = times.length, avg = (sum - Math.max(...times)) / (n - 1), half = mid(times);   // une saccade isolée ne compte pas
       beat = Math.max(GOAL, Math.min(beat, half)); const lost = times.filter(x => x > beat * 1.5).length / n;
-      clear(); if (settle) { settle = false; return; }   // on vient de baisser : le temps que ça se voie
-      me.fps = Math.round(1000 / avg); me.cost = +load.toFixed(1);
+      clear(); if (settle) { settle = false; return; }   // on vient de changer : le temps que ça se voie
+      me.fps = Math.round(1000 / avg);
       if (trial && avg < trial.avg * .9) trial = null;   // il y a du mieux : on était sur la bonne piste
       if (avg > beat * 1.15 || lost > .15) {
-        z.calm = calmD = 0; if (++late < 2 && avg < beat * 1.5 && !trial) return;
-        settle = true; trial ??= { avg, d, z, share: z.share, hop: z.hop };
-        if (load > beat * .3 && (z.share > MIN || z.hop < 2)) {
-          z.cap = load * .85; z.slow++;
-          if (z.share > MIN) z.share = Math.max(MIN, Math.min(z.share, DRAW[d][0]) * Math.min(.85, Math.max(.5, beat / avg))); else z.hop = 2;
-        } else if (d < DRAW.length - 1) { d++; if (probe) waitD = Math.min(400, waitD * 3); probe = false; }
-        else if (trial.avg <= avg * 1.1) { d = trial.d; trial.z.share = trial.share; trial.z.hop = trial.hop; trial.z.cap = 1e9; beat = avg; trial = null; }   // rien n'y fait : c'est l'écran qui est limité (économie d'énergie), on rend tout
+        z.calm = 0; if (++late < 2 && avg < beat * 1.5 && !trial && !z.probe) return;
+        settle = true; trial ??= { avg, level: z.level };
+        if (z.level < LEVELS.length - 1) { z.level = Math.min(LEVELS.length - 1, z.level + (avg > beat * 1.8 ? 2 : 1)); z.wait = z.probe ? Math.min(400, Math.max(8, z.wait * 3)) : Math.max(8, z.wait); z.slow = true; z.probe = false; }
+        else if (trial.avg <= avg * 1.1) { z.level = trial.level; z.slow = false; beat = avg; trial = null; }   // rien n'y fait : c'est l'écran qui est limité (économie d'énergie), on rend tout
       } else {
-        late = 0; trial = null; z.cap *= 1 + .004 / Math.max(1, z.slow);
-        if (++z.calm >= 2) {
-          if (z.hop > 1) { if (load * 2 < z.cap) { z.hop = 1; z.calm = 0; } }
-          else if (z.share < 1 && z.share <= DRAW[d][0] && me.now > z.share * .94 && load * 1.18 < Math.min(z.cap, small ? beat * .6 : 1e9)) { z.share = Math.min(1, z.share * 1.18); z.calm = 0; }
-        }
-        if (d && ++calmD >= waitD) { d--; calmD = 0; probe = true; }
+        late = 0; trial = null; if (++z.calm < z.wait) return;
+        z.calm = 0; z.probe = z.level > 0; if (z.level) { z.level--; settle = true; }
       }
     };
     return me;
@@ -79,6 +67,17 @@ window.Constellation = (() => {
     p.set(ambP, M * 3); c.set(ambC, M * 3);
     return { p, c };
   };
+
+  /* ---------- Calcul des formes animées, sur la carte graphique ---------- */
+  // Chaque triangle a ses données fixes (a0, a1…). À chaque image, le processeur n'envoie que quelques réglages (ce que anim renvoie)
+  // et la carte graphique calcule la place oP et la couleur oC de tous les triangles d'un coup.
+  const pack = (n, fn) => { const d = new Float32Array(M * n * 4); for (let i = 0; i < M; i++) d.set(fn(i).map(v => +v || 0), i * n * 4); return d; };
+  const CALC = n => `#version 300 es
+  precision highp float; precision highp int;
+  ${Array.from({ length: n }, (_, k) => `in vec4 a${k};`).join('')} out vec3 oP,oC; uniform float uT;
+  float sat(float x){ return clamp(x,0.,1.); } float ease(float x){ return x*x*(3.-2.*x); } float span(float a,float b){ return sat((uT-a)/(b-a)); }
+  float hash(vec2 p){ vec3 q=fract(p.xyx*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+  `;
 
   const pickWeighted = list => {
     const tot = list.reduce((s, b) => s + b.w, 0);
@@ -136,28 +135,34 @@ window.Constellation = (() => {
     });
     const mixS = (a, b, t) => { const o = {}; for (const k in START) o[k] = Array.isArray(a[k]) ? a[k].map((v, i) => v + (b[k][i] - v) * t) : a[k] + (b[k] - a[k]) * t; return o; };
     const keys = []; EDITS.reduce((p, e) => { const n = { ...p, ...e }; keys.push(n); return n; }, START);
-    const grid = (x, cut, cap) => { const i = Math.min(4, x | 0), g = [-1, -cut, -cut * cap, cut * cap, cut, 1]; return g[i] + (g[i + 1] - g[i]) * (x - i); };
-    const up = x => x <= 1 || x >= 4 ? 0 : x < 2 ? x - 1 : x > 3 ? 4 - x : 1;
-    // Calcule la forme à l'instant t et l'écrit dans les tampons
+    // Réglages de la forme à l'instant t, pour le shader ci-dessous
     s.anim = t => {
       const n = Math.floor(t / STEP) % keys.length, q = (t / STEP) % 1, now = keys[n], from = keys[(n || keys.length) - 1];
-      const g = Math.min(1, q / .8), e = now.ball !== from.ball ? g * g * (3 - 2 * g) : 1 - Math.pow(1 - Math.min(1, q / .6), 4), S = mixS(from, now, e), lit = Math.min(1, q * 8) * (1 - Math.max(0, q - .55) / .45), at = [0, 0, 0];
+      const g = Math.min(1, q / .8), e = now.ball !== from.ball ? g * g * (3 - 2 * g) : 1 - Math.pow(1 - Math.min(1, q / .6), 4), S = mixS(from, now, e), lit = Math.min(1, q * 8) * (1 - Math.max(0, q - .55) / .45);
       const tool = '012345'.includes(now.sel) && now.sel ? now.sel >> 1 : 'xyz'.indexOf(now.sel || '-');   // axe utilisé par la modification en cours
-      for (let i = turn; i < live; i += hop) {
-        const o = info[i], j = i * 3; let x, sel = 0;
-        let glow = 1;
-        if (o.g) { x = o.g; glow = (1 - S.ball) * (tool === o.axis ? .5 + .5 * lit : .5); }   // les flèches restent au centre, seul l'axe utilisé s'allume
-        else if (o.floor) x = [o.floor[0], -1.6, o.floor[1]];
-        else {
-          const [a, b, c] = AX[o.f], h = S.out[o.f], w = Math.min(up(o.u), up(o.v)), cap = h > .01 ? 1 + (S.cap - 1) * Math.min(1, h) : 1; at[a] = (o.f % 2 ? -1 : 1) * (1 + h * w); at[b] = grid(o.u, S.cut[b], cap); at[c] = grid(o.v, S.cut[c], cap);
-          x = at.map((v, k) => v + (o.round[k] - v) * S.ball); glow = 1 - o.dim * S.ball;
-          const k = now.sel; sel = k === 'all' ? .55 - .3 * S.ball : k === 'cap' ? (o.cap && h > .01 ? 1 : 0) : 'xyz'.includes(k) && k ? (o.line === 'xyz'.indexOf(k) ? 1 : 0) : k && o.f === +k && w > .01 ? 1 : 0;
-        }
-        sel *= lit;
-        for (let k = 0; k < 3; k++) { s.p[j + k] = x[k] * SIZE; s.c[j + k] = (o.c[k] + (1 - o.c[k]) * sel) * glow; }
-      }
+      return { uCut: S.cut, uOut: new Float32Array(S.out), uCap: S.cap, uBall: S.ball, uLit: lit, uTool: tool,
+        uSel: now.sel === 'all' ? [1, 0] : now.sel === 'cap' ? [2, 0] : !now.sel ? [0, 0] : 'xyz'.includes(now.sel) ? [3, 'xyz'.indexOf(now.sel)] : [4, +now.sel] };
     };
-    s.anim(0); s.rest = STEP * 7.99; return s;
+    s.gpu = {
+      // a0 : sorte, face, u, v ; a1 : place fixe, ou place sur la sphère ; a2 : ombre, axe de l'arête, extrémité, axe de la flèche ; a3 : couleur
+      n: 4, data: pack(4, i => { const o = info[i]; return [o.g ? 0 : o.floor ? 1 : 2, o.f, o.u, o.v, ...(o.g || (o.floor ? [o.floor[0], -1.6, o.floor[1]] : o.round)), 0, o.dim, o.line, o.cap, o.axis, ...o.c, 0]; }),
+      glsl: `uniform vec3 uCut; uniform float uOut[6],uCap,uBall,uLit,uTool; uniform vec2 uSel;
+      float up(float x){ return sat(min(x-1.,4.-x)); }
+      float at(float i,float c,float k){ return i<.5?-1.:i<1.5?-c:i<2.5?-c*k:i<3.5?c*k:i<4.5?c:1.; }
+      float grid(float x,float c,float k){ float i=min(4.,floor(x)); return mix(at(i,c,k),at(i+1.,c,k),x-i); }
+      void main(){
+        vec3 x=a1.xyz; float glow=1., sel=0.;
+        if(a0.x<.5) glow=(1.-uBall)*(uTool==a2.w?.5+.5*uLit:.5);   // les flèches restent au centre, seul l'axe utilisé s'allume
+        else if(a0.x>1.5){
+          int f=int(a0.y+.5); float h=uOut[f], w=min(up(a0.z),up(a0.w)), cap=h>.01?1.+(uCap-1.)*min(1.,h):1.;
+          vec3 q=vec3((f%2==1?-1.:1.)*(1.+h*w),grid(a0.z,f<2?uCut.y:uCut.x,cap),grid(a0.w,f<4?uCut.z:uCut.y,cap));
+          q=f<2?q:f<4?q.yxz:q.yzx; x=mix(q,x,uBall); glow=1.-a2.x*uBall;
+          sel=uSel.x==1.?.55-.3*uBall:uSel.x==2.?(a2.z>.5&&h>.01?1.:0.):uSel.x==3.?(a2.y==uSel.y?1.:0.):uSel.x==4.&&a0.y==uSel.y&&w>.01?1.:0.;
+        }
+        oP=x*${SIZE.toFixed(2)}; oC=mix(a3.rgb,vec3(1.),sel*uLit)*glow;
+      }`
+    };
+    s.rest = STEP * 7.99; return s;
   })();
 
   // Galaxie : un coeur, deux grands bras, des étoiles éparses. Les étoiles tournent plus vite près du centre et traversent les bras
@@ -181,43 +186,46 @@ window.Constellation = (() => {
     const dir = () => { const a = rnd() * 6.283, y = rnd() * 2 - 1, q = Math.sqrt(1 - y * y); return [Math.cos(a) * q, y, Math.sin(a) * q]; };
     const BOLTS = Array.from({ length: 13 }, (_, i) => { const a = i * 2.4 + rnd() * .3, y = .9 - i * .15, q = Math.sqrt(1 - y * y), l = .6 + rnd() * .5; return [Math.cos(a) * q * l, y * l, Math.sin(a) * q * l]; });
     const info = Array.from({ length: M }, () => { const k = rnd(); return { kind: k < .26 ? 'ring' : k < .36 ? 'jet' : k < .6 ? 'bolt' : 'spark', d: dir(), a: rnd() * 6.283, u: rnd(), v: rnd() - .5, late: rnd(), bolt: rnd() * 13 | 0, w: [rnd() - .5, rnd() - .5, rnd() - .5] }; });
-    const clamp = x => x < 0 ? 0 : x > 1 ? 1 : x, ease = x => x * x * (3 - 2 * x), hash = n => { const x = Math.sin(n * 127.1) * 43758.5; return x - Math.floor(x) - .5; };
+    const clamp = x => x < 0 ? 0 : x > 1 ? 1 : x, ease = x => x * x * (3 - 2 * x);
+    vortex.gpu = {
+      // a0 : cœur, rayon, angle, resserrement ; a1 : place du cœur, ou vitesse et hauteur, puis éclat ; a2 : couleur, sorte ; a3 : direction, retard ; a4 : angle, u, v, éclair ; a5 : écart, sens
+      n: 6, data: pack(6, i => { const m = stars[i], o = info[i]; return [m.core, m.r, m.a, m.pull, ...(m.core ? m.at : [m.w, m.y, 0]), m.lum, ...m.c, ['ring', 'jet', 'bolt', 'spark'].indexOf(o.kind), ...o.d, o.late, o.a, o.u, o.v, o.bolt, ...o.w, i % 2]; }),
+      glsl: `uniform float uTime,uB,uBeat; const vec3 BOLT[13]=vec3[13](${BOLTS.map(b => `vec3(${b.map(v => v.toFixed(4))})`)});
+      vec3 node(float m){ return vec3(hash(vec2(a4.w*31.+m*7.,uBeat*13.)),hash(vec2(a4.w*31.+m*7.+3.,uBeat*13.+5.)),hash(vec2(a4.w*31.+m*7.+1.,uBeat*13.+9.)))-.5; }
+      void main(){
+        float t=uT, b=uB, r=a0.y, late=a3.w, shine, a00=0.; vec3 p0;
+        if(a0.x>.5){ float a=-uTime*.7, c=cos(a), s=sin(a); p0=vec3(a1.x*c-a1.z*s,a1.y,a1.x*s+a1.z*c); shine=a1.w; }
+        else { float S=${TWIST.toFixed(2)}*log(r/.5), th=a0.z-uTime*a1.x, a=th-a0.w*sin(2.*(th-S))/2., n=.5+.5*cos(2.*(a-S)); p0=vec3(cos(a)*r,a1.y,sin(a)*r); shine=a1.w*(.22+.78*n*n); a00=a; }
+        vec3 p=p0; float white=0., glow=shine;
+        if(b<0.){
+          // charge : chaque étoile tombe en spirale dans le trou noir et y disparaît, puis d'autres arrivent de plus loin, en flux continu
+          float r0=a0.x>.5?length(p0.xz):r, go=${CALM.toFixed(2)}+(r0/4.4*.7+late*.3)*.9, u=(t-go)/1.15;
+          if(t>${CALM.toFixed(2)}&&u>0.){
+            float a, from=r0, v=u;
+            if(u>=1.){ float n=(u-1.)*1.6+a4.y, m=floor(n); v=n-m; from=2.6+3.6*hash(vec2(a4.y*917.,m*17.+a4.x)); a=mod(a4.w,3.)*2.094+m*.7+a5.x*1.1; glow=m<.5||go+1.15+(m+1.-a4.y)/1.6*1.15>=${(BOOM - .12).toFixed(2)}?0.:sat(v*5.); }
+            else a=a0.x>.5?atan(p0.z,p0.x):a00;
+            float q=max(.04,from*(1.-pow(v,1.9))); a+=2.6*log(q/from); p=vec3(cos(a)*q,u<1.?p0.y*q/from:a4.z*.25*q/from,sin(a)*q);
+            glow*=ease(sat((q-.3)/.55)); white=sat(1.-q/2.)*.7;
+          }
+        } else {
+          float o=1.-exp(-b*2.6); glow=1.;
+          if(a2.w<.5){ float q=.2+10.*(1.-exp(-b*1.5))*(1.-a4.y*a4.y*.12); p=vec3(cos(a4.x)*q,a4.z*.12,sin(a4.x)*q); glow=1.-ease(sat(b-.5)); white=.7-b*1.5; }
+          else if(a2.w<1.5){ float q=8.*o*(.15+a4.y*.85), n=.05+q*.06; p=vec3(cos(a4.x)*n,(a5.w>.5?1.:-1.)*q,sin(a4.x)*n); glow=1.-ease(sat(b-.4)); white=.6-b; }
+          else if(a2.w<2.5){     // éclairs : une ligne brisée redessinée 9 fois par seconde
+            float n=a4.y*9., m=floor(n); p=BOLT[int(a4.w+.5)]*a4.y*3.9*sat(b*3.)+mix(node(m),node(m+1.),n-m)*1.1*min(1.,a4.y*4.)+a5.xyz*.035; glow=1.-ease(sat((b-1.1)/.5)); white=.6;
+          } else { float q=(.7+a4.y*a4.y*8.)*o; p=a3.xyz*q*vec3(1.,.8,1.); white=sat(.7-b*1.6); glow=.75+.25*sat(1.-b*.6); }
+          // retour : les débris reprennent la rotation et retrouvent leur place
+          float e=ease(sat((b-${BACK.toFixed(2)}-late*.7)/1.9)), a=(1.-e)*2.6, c=cos(a), s=sin(a), g=1.+(1.-e)*.5;
+          p=mix(p,vec3((p0.x*c-p0.z*s)*g,p0.y,(p0.x*s+p0.z*c)*g),e); glow=mix(glow,shine,e); white*=1.-e;
+        }
+        oP=p; oC=mix(a2.rgb,vec3(1.),sat(white))*glow;
+      }`
+    };
     vortex.rest = 0; vortex.kick = 0; vortex.load = 0; vortex.hush = 0; vortex.blast = -1;
     vortex.anim = function (time) {
       const t = time % CYCLE, b = t - BOOM, beat = Math.floor(t * 9);
       this.kick = b > 0 ? Math.exp(-b * 3.5) * 2.2 : 0; this.load = b > 0 ? 0 : Math.pow(clamp((t - CALM) / CHARGE), 2); this.blast = b; this.hush = b > 0 ? 0 : ease(clamp((t - CALM - CHARGE) / HUSH));
-      for (let i = turn; i < live; i += hop) {
-        const o = info[i], j = i * 3, me = stars[i], tone = me.c, [x0, y0, z0, shine, a0] = star(me, time); let x = x0, y = y0, z = z0, white = 0, glow = shine;
-        if (b < 0) {
-          if (t > CALM) {
-            // charge : chaque étoile tombe en spirale dans le trou noir et y disparaît, puis d'autres arrivent de plus loin, en flux continu
-            const r0 = me.core ? Math.hypot(x0, z0) : me.r, go = CALM + (r0 / 4.4 * .7 + o.late * .3) * .9, u = (t - go) / 1.15;
-            if (u > 0) {
-              let q, a, from = r0, v = u;
-              if (u >= 1) {
-                const n = (u - 1) * 1.6 + o.u, m = Math.floor(n); v = n - m; from = 2.6 + 3.6 * (hash(i + m * 17) + .5);
-                a = (o.bolt % 3) * 2.094 + m * .7 + o.w[0] * 1.1; glow = clamp(v * 5) * (go + 1.15 + (m + 1 - o.u) / 1.6 * 1.15 < BOOM - .12 ? 1 : 0); if (m === 0) glow = 0;
-              } else a = me.core ? Math.atan2(z0, x0) : a0;
-              q = Math.max(.04, from * (1 - Math.pow(v, 1.9))); a += 2.6 * Math.log(q / from); x = Math.cos(a) * q; z = Math.sin(a) * q; y = u < 1 ? y0 * q / from : o.v * .25 * q / from;
-              glow *= ease(clamp((q - .3) / .55)); white = clamp(1 - q / 2) * .7;
-            }
-          }
-        } else {
-          const out = 1 - Math.exp(-b * 2.6); glow = 1;
-          if (o.kind === 'ring') { const q = .2 + 10 * (1 - Math.exp(-b * 1.5)) * (1 - o.u * o.u * .12); x = Math.cos(o.a) * q; z = Math.sin(o.a) * q; y = o.v * .12; glow = 1 - ease(clamp((b - .5) / 1)); white = .7 - b * 1.5; }
-          else if (o.kind === 'jet') { const q = 8 * out * (.15 + o.u * .85); y = (i % 2 ? 1 : -1) * q; const n = .05 + q * .06; x = Math.cos(o.a) * n; z = Math.sin(o.a) * n; glow = 1 - ease(clamp((b - .4) / 1)); white = .6 - b; }
-          else if (o.kind === 'bolt') {     // éclairs : une ligne brisée redessinée 9 fois par seconde
-            const L = BOLTS[o.bolt], q = o.u * 3.9 * clamp(b * 3), n = o.u * 9, m = Math.floor(n), h = k => hash(o.bolt * 31 + m * 7 + beat * 13 + k * 3), h2 = k => hash(o.bolt * 31 + (m + 1) * 7 + beat * 13 + k * 3), w = Math.min(1, o.u * 4);
-            const p = [0, 1, 2].map(k => L[k] * q + (h(k) + (h2(k) - h(k)) * (n - m)) * 1.1 * w + o.w[k] * .035);
-            [x, y, z] = p; glow = (1 - ease(clamp((b - 1.1) / .5))); white = .6;
-          } else { const q = (.7 + o.u * o.u * 8) * out; x = o.d[0] * q; y = o.d[1] * q * .8; z = o.d[2] * q; white = clamp(.7 - b * 1.6); glow = .75 + .25 * clamp(1 - b * .6); }
-          // retour : les débris reprennent la rotation et retrouvent leur place
-          const e = ease(clamp((b - BACK - o.late * .7) / 1.9));
-          if (e > 0) { const a = (1 - e) * 2.6, c = Math.cos(a), s = Math.sin(a), g = 1 + (1 - e) * .5; x += ((x0 * c - z0 * s) * g - x) * e; z += ((x0 * s + z0 * c) * g - z) * e; y += (y0 - y) * e; glow += (shine - glow) * e; white *= 1 - e; }
-        }
-        white = clamp(white); this.p[j] = x; this.p[j + 1] = y; this.p[j + 2] = z;
-        for (let k = 0; k < 3; k++) this.c[j + k] = (tone[k] + (1 - tone[k]) * white) * glow;
-      }
+      return { uT: t, uTime: time, uB: b, uBeat: beat };
     };
   })();
 
@@ -333,6 +341,38 @@ window.Constellation = (() => {
       }
       info[i] = o; return [o.tile || o.at, o.c];
     });
+    const f = v => v.toFixed(2), KIND = ['win', 'tool', 'row', 'panel', 'cursor', 'line', 'body', 'title', 'box', 'ray', 'frame'];
+    s.gpu = {
+      // a0 : sorte, numéro, calque, repère ; a1 : place, ordre ; a2 : couleur, rayon ; a3 : case du damier, ou curseur ; aS : place dans le titre en cours, caché par lui
+      n: 4, data: pack(4, i => { const o = info[i]; return [KIND.indexOf(o.key || o.kind), o.id, o.sheet ?? 1, o.dot || o.hid || o.kind === 'title' && o.c === C.iris, ...o.at, o.ord ?? o.turn ?? (o.bar ? o.bar[1] : 0), ...o.c, o.ray, ...(o.tile ? [...o.tile, 0] : o.arrow ? [...o.arrow, ...o.ring] : o.e ? [...o.e, 0, 0] : [0, 0, 0, 0])]; }),
+      sets: titles.map((_, T) => { const d = new Float32Array(M * 3); info.forEach((o, i) => d.set(o.spots ? [...o.spots[T], 0] : [0, 0, +!!o.under?.[T]], i * 3)); return d; }),
+      glsl: `in vec3 aS; uniform float uOut,uOpen,uDrawn,uPB,uPR,uTyped,uK,uTy,uSel,uCover,uGlint,uTool,uRow,uBrush,uCaret; uniform vec3 uCur,uQ; uniform vec4 uTurn; uniform vec2 uBox;
+      void main(){
+        float kind=a0.x, id=a0.y, glow=1., white=0., ord=a1.w; vec3 p=a1.xyz; bool mark=a0.w>.5;
+        if(kind<3.5){
+          glow=kind<.5?.75:.55;
+          if(kind==1.&&id==uTool){ glow=1.1; white=.85; }
+          if(kind==2.){ float born=id<.5?${f(G.type)}:id<1.5?${f(G.pen)}:${f(G.back)}, e=ease(span(born-.1,born+.35))*(1.-uOut); glow=e*.6; p.x+=(1.-e)*.5; if(id==uRow){ glow=e*1.1; white=.75; } }
+          glow*=1.-uOpen; p.z-=uOpen*1.5;
+        } else {
+          if(kind<4.5){ vec2 q=uBrush>0.?a3.zw*uBrush:uCaret>.5?vec2(0.,ord*.62):a3.xy*1.25; p.xy=uCur.xy+q; glow=uCur.z; white=1.; }
+          else if(kind<5.5){
+            // la plume pose ses points d'ancrage, puis la sélection court autour, puis il reste un liseré
+            glow=uDrawn<=ord?0.:mark?1.-span(${f(G.ants)},${f(G.ants + .3)}):uT>${f(G.ants)}&&uT<${f(G.back - .2)}?(sin((p.x+p.y)*17.-uT*9.)>0.?1.:.05):uT<${f(G.ants)}?.8:.65; glow*=1.-uOut;
+          } else if(kind<6.5){ float d=uPB-ord; glow=d>0.||uPB>=1.?1.:0.; white=uPB<1.?sat(1.-d*14.)*.8:0.; glow*=(1.-uCover*aS.z)*(1.-uOut); }
+          else if(kind<7.5){ p.xy=aS.xy*uK+vec2(0.,uTy); glow=uTyped*1.04-.02>(aS.x+uBox.x)/(2.*uBox.x)?(mark?.7:1.)*(1.-uOut):0.; }
+          else if(kind<8.5){ p.xy=p.xy*uBox*uK+vec2(0.,uTy)+a3.xy; glow=uSel; white=.35; }
+          else if(kind<9.5){
+            float e=uPR>=1.?1.-uOut:ease(sat((uPR-ord)*9.)), g=.7+.3*sin(uT*1.6-a2.w*2.);
+            p=mix(a3.xyz,p,e); glow=mix(.32,g,e); white=e>0.&&e<1.?.5*(1.-e):0.; if(mark) glow*=1.-e*(1.-uOpen); glow*=1.-uCover*aS.z;
+          } else glow=a0.z==1.?.8:.85;
+          float g=abs(a1.x+p.y*.45-uGlint); if(kind>4.5&&g<.4) white=max(white,(1.-g/.4)*.85);
+          p.z+=(a0.z-1.)*2.9*uOpen; p*=uQ.x; p.xy+=uQ.yz;
+        }
+        float X=p.x*uTurn.x+p.z*uTurn.y, Z=p.z*uTurn.x-p.x*uTurn.y;
+        oP=vec3(X,p.y*uTurn.z-Z*uTurn.w,p.y*uTurn.w+Z*uTurn.z); oC=mix(a2.rgb,vec3(1.),white)*glow;
+      }`
+    };
     s.rest = G.shine + 1.2; s.jit = .25; s.px = .8;
     s.anim = function (time) {
       const t = time % G.end, T = (time / G.end | 0) % TITLES.length, box = titles[T], out = ease(span(t, G.wipe, G.wipe + .7));
@@ -347,37 +387,8 @@ window.Constellation = (() => {
       const brush = t > G.paint - .2 && t < G.back - .1 ? .38 : t >= G.back - .1 && t < G.type - .15 ? .55 : 0, caret = t >= G.type - .15 && t < G.scale;
       const Q = lerp(.73, .8, opened), ox = lerp(-.49, -.3, opened), oy = lerp(-.27, -.1, opened);
       const ay = opened * (.27 + Math.sin((t - G.open) * 1.2) * .1), ax = opened * .16, cy = Math.cos(ay), sy = Math.sin(ay), cx = Math.cos(ax), sx = Math.sin(ax);
-      for (let i = turn; i < live; i += hop) {
-        const o = info[i], j = i * 3; let [x, y, z] = o.at, glow = 1, white = 0;
-        if (o.kind === 'ui') {
-          glow = o.key === 'win' ? .75 : .55;
-          if (o.key === 'tool' && o.id === tool && t < G.done) { glow = 1.1; white = .85; }
-          if (o.key === 'row') { const born = [G.type, G.pen, G.back][o.id], e = ease(span(t, born - .1, born + .35)) * (1 - out); glow = e * .6; x += (1 - e) * .5; if (o.id === row && t < G.done) { glow = e * 1.1; white = .75; } }
-          glow *= 1 - opened; z -= opened * 1.5;
-        } else {
-          if (o.kind === 'cursor') {
-            const q = brush ? [o.ring[0] * brush, o.ring[1] * brush] : caret ? [0, o.bar[1] * .62] : o.arrow, n = brush || caret ? 1 : 1.25;
-            x = cur[0] + q[0] * n; y = cur[1] + q[1] * n; glow = caret && t % .5 > .32 && typed >= 1 ? 0 : 1 - opened; white = 1; glow *= 1 - out;
-          } else if (o.kind === 'line') {
-            // la plume pose ses points d'ancrage, puis la sélection court autour, puis il reste un liseré
-            const on = drawn > o.turn, ants = t > G.ants && t < G.back - .2;
-            glow = !on ? 0 : o.dot ? 1 - span(t, G.ants, G.ants + .3) : ants ? (Math.sin((x + y) * 17 - t * 9) > 0 ? 1 : .05) : t < G.ants ? .8 : .65; glow *= 1 - out;
-          } else if (o.kind === 'body') {
-            const d = pB - o.ord; glow = d > 0 || pB >= 1 ? 1 : 0; white = pB < 1 ? clamp(1 - d * 14) * .8 : 0; if (o.under[T]) glow *= 1 - cover; glow *= 1 - out;
-          } else if (o.kind === 'title') {
-            const p = o.spots[T]; x = p[0] * k; y = p[1] * k + tyy; glow = typed * 1.04 - .02 > (p[0] + box.hw) / (2 * box.hw) ? (o.c === C.iris ? .7 : 1) * (1 - out) : 0;
-          } else if (o.kind === 'box') { x = x * box.hw * k + o.e[0]; y = y * box.hh * k + tyy + o.e[1]; glow = sel ? 1 : 0; white = .35; }
-          else if (o.kind === 'ray') {
-            const e = pR >= 1 ? 1 - out : ease(clamp((pR - o.ord) * 9)), g = .7 + .3 * Math.sin(t * 1.6 - o.ray * 2);
-            x = lerp(o.tile[0], x, e); y = lerp(o.tile[1], y, e); z = lerp(o.tile[2], z, e); glow = lerp(.32, g, e); white = e > 0 && e < 1 ? .5 * (1 - e) : 0;
-            if (o.hid) glow *= 1 - e * (1 - opened); if (o.under[T]) glow *= 1 - cover;
-          } else glow = o.sheet === 1 ? .8 : .85;
-          const g = Math.abs(o.at[0] + y * .45 - glint); if (o.kind !== 'cursor' && g < .4) white = Math.max(white, (1 - g / .4) * .85);
-          z += ((o.sheet ?? 1) - 1) * 2.9 * opened; x = x * Q + ox; y = y * Q + oy; z *= Q;
-        }
-        const X = x * cy + z * sy, Z = z * cy - x * sy; this.p[j] = X; this.p[j + 1] = y * cx - Z * sx; this.p[j + 2] = y * sx + Z * cx;
-        for (let n = 0; n < 3; n++) this.c[j + n] = (o.c[n] + (1 - o.c[n]) * white) * glow;
-      }
+      return { uT: t, uOut: out, uOpen: opened, uDrawn: drawn, uPB: pB, uPR: pR, uTyped: typed, uK: k, uTy: tyy, uSel: sel, uCover: cover, uGlint: glint, uTool: t < G.done ? tool : -1, uRow: t < G.done ? row : -1,
+        uCur: [cur[0], cur[1], (caret && t % .5 > .32 && typed >= 1 ? 0 : 1 - opened) * (1 - out)], uBrush: brush, uCaret: caret, uQ: [Q, ox, oy], uTurn: [cy, sy, cx, sx], uBox: [box.hw, box.hh], set: T };
     };
     return s;
   })();
@@ -437,6 +448,36 @@ window.Constellation = (() => {
       else { const a = rnd() * 6.283; o.b = [Math.cos(a), Math.sin(a)]; o.n = rnd() * 7 | 0; o.k = rnd() < .7 ? 1 : rnd() * .6; }
       return [[p.pc[0], p.pc[1], 0], p.c];
     });
+    const f = v => v.toFixed(2);
+    s.gpu = {
+      // a0 : sorte, pièce, carte, repères ; a1 : place dans la pièce (et après l'achat) ; a2 : place en maquette, écart ; a3 : couleur, éclat ; a4 : x et largeur de départ, arrondi
+      n: 5, data: pack(5, i => { const o = info[i], p = o.p, alt = o.alt || o.b; return [['frame', 'fill', 'glyph', 'cursor', 'coin', 'ring'].indexOf(p.kind), parts.indexOf(p), p.card, (p.win ? 1 : 0) + (p.mob ? 2 : 0) + (p.xp ? 4 : 0) + (p.btn ? 8 : 0) + (p.count ? 16 : 0) + (p.alt ? 32 : 0),
+        ...(p.kind === 'frame' ? o.b : p.kind === 'coin' ? [...o.b, o.n, o.k] : [o.b[0], o.b[1], alt[0], alt[1]]), ...(o.w || [0, 0]), o.e, o.f, ...p.c, p.g, p.pc[0], p.pc[2], p.r, 0]; }),
+      glsl: `uniform vec4 uAt[${parts.length}],uCard[3]; uniform float uIn[${parts.length}],uSeen,uSweep,uGone,uXp,uPaid,uSpent,uPress,uM,uQ; uniform vec3 uOver; uniform vec2 uCur;
+      void main(){
+        int part=int(a0.y+.5), flags=int(a0.w+.5); vec4 at=uAt[part]; float w=at.z, h=at.w, kind=a0.x, glow=a3.w, white=0., st=1.; vec2 b=a1.xy; vec3 p=vec3(0.);
+        if(kind==3.){ p=vec3(uCur+b,.5); glow=uSeen; white=1.; }
+        else if(kind==4.){
+          // les pièces partent du compteur et vont au bouton
+          float u=ease(span(${f(U.pay)}+a1.z*.07,${f(U.pay + .55)}+a1.z*.07)), j=sin(u*3.14159); p=vec3(mix(uAt[${parts.indexOf(purse)}].xy,uAt[${parts.indexOf(btn)}].xy,u)+b*.13*a1.w+vec2(0.,j*.5),.4+j*.6); glow=u>0.&&u<1.?1.:0.;
+        } else if(kind==5.){ float u=span(${f(U.buy + .15)},${f(U.buy + .85)}), q=1.-(1.-u)*(1.-u); p=vec3(uCur+b*q*.8,.4); glow=u>0.&&u<1.?1.-u:0.; }
+        else {
+          // à la fin, la boutique redevient une maquette et la boucle repart de là
+          bool win=(flags&1)!=0, mob=(flags&2)!=0, bar=(flags&4)!=0, push=(flags&8)!=0, main_=a0.z==0.;
+          float left=1.-ease(sat(uGone*1.6-(a4.x+3.)/6.*.6)), shown=win?1.:uIn[part]*left;
+          st=left*ease(sat((uSweep*1.3-(a4.x+(kind==2.?0.:b.x*a4.y/2.)+3.)/6.)/.3));
+          if(kind==0.){ float r=a4.z*min(w,h)*mix(.15,1.,st); p.xy=b*(vec2(w,h)/2.-r)+a1.zw*r; }
+          else if(kind==1.){ p.x=bar?((b.x+.5)*uXp*st-.5)*w:b.x*w; p.y=b.y*h; glow*=st; if(mob) glow*=uM; if(bar&&uT>${f(U.xp)}&&uT<${f(U.xp + 1.3)}) white=sat(1.-(uXp*w-w/2.-p.x)*2.)*.8; }
+          else { float m=(flags&32)==0?0.:(flags&16)!=0?uSpent:uPaid; p.xy=mix(a2.xy,mix(b,a1.zw,m),st)*h; }
+          if(push&&main_){ p.xy*=1.-uPress*.1; white=max(uPress*.7,kind==1.?0.:uPaid*.5); if(kind==1.) glow+=uPaid*.35; }
+          p.xy+=at.xy+a2.zw;
+          if(a0.z>=0.){ int n=int(a0.z+.5); float v=n==0?uOver.x:n==1?uOver.y:uOver.z; vec2 c=uCard[n].xy; p.xy=c+(p.xy-c)*(1.+v*.08)+vec2(0.,v*.08); p.z+=v*.45; if(kind==0.) white=max(white,v*.75); }
+          if(st>0.&&st<1.){ float j=sin(st*3.14159); white=max(white,j*.9); p.z+=j*.35; }
+          p.y-=(1.-shown)*.12; glow*=mix(.4,1.,shown)*mix(.6,1.,st);
+        }
+        oP=vec3(p.xy*uQ,p.z); oC=mix(mix(vec3(${C.blue.map(v => v.toFixed(4))}),a3.rgb,st),vec3(1.),white)*glow;
+      }`
+    };
     s.rest = U.grab - .3; s.jit = .15; s.px = .66;
     s.anim = function (time) {
       const t = time % U.end, mob = ease(span(t, U.grab, U.phone)) * (1 - ease(span(t, U.back, U.wide))), sweep = span(t, U.style, U.style + 1.3), gone = span(t, U.out, U.end - .1);
@@ -453,29 +494,7 @@ window.Constellation = (() => {
       let cur = stops[0][1]; for (let n = 0; n < stops.length; n++) if (t >= stops[n][0]) { const b = stops[n + 1], e = b ? ease(span(t, stops[n][0], b[0])) : 0; cur = b ? [lerp(stops[n][1][0], b[1][0], e), lerp(stops[n][1][1], b[1][1], e)] : corner; }
       const seen = span(t, U.hover - .7, U.hover - .3) * (1 - span(t, U.phone, U.phone + .3) + span(t, U.back - .4, U.back - .1)) * (1 - span(t, U.wide, U.wide + .4));
       const over = [[U.hover + 1.75, U.grab - .5], [U.hover + .85, U.hover + 1.65], [U.hover - .15, U.hover + .75]].map(([a, b]) => ease(span(t, a, a + .3)) * (1 - ease(span(t, b, b + .35))));
-      for (let i = turn; i < live; i += hop) {
-        const o = info[i], p = o.p, j = i * 3, b = o.b, [px, py, w, h] = p.at; let x, y, z = 0, glow = p.g, white = 0, st = 1;
-        if (p.kind === 'cursor') { x = cur[0] + b[0]; y = cur[1] + b[1]; z = .5; glow = clamp(seen); white = 1; }
-        else if (p.kind === 'coin') {
-          // les pièces partent du compteur et vont au bouton
-          const u = ease(span(t, U.pay + o.n * .07, U.pay + .55 + o.n * .07)), a = purse.at, c = btn.at; x = lerp(a[0], c[0], u) + b[0] * .13 * o.k; y = lerp(a[1], c[1], u) + Math.sin(u * Math.PI) * .5 + b[1] * .13 * o.k; z = .4 + Math.sin(u * Math.PI) * .6; glow = u > 0 && u < 1 ? 1 : 0;
-        } else if (p.kind === 'ring') { const u = span(t, U.buy + .15, U.buy + .85), q = 1 - (1 - u) * (1 - u); x = cur[0] + b[0] * q * .8; y = cur[1] + b[1] * q * .8; z = .4; glow = u > 0 && u < 1 ? 1 - u : 0; }
-        else {
-          // à la fin, la boutique redevient une maquette et la boucle repart de là
-          const left = 1 - ease(clamp(gone * 1.6 - (p.pc[0] + 3) / 6 * .6)), shown = p.win ? 1 : p.in * left;
-          st = left * ease(clamp((sweep * 1.3 - (p.pc[0] + (p.kind === 'glyph' ? 0 : b[0] * p.pc[2] / 2) + 3) / 6) / .3));
-          if (p.kind === 'frame') { const r = p.r * Math.min(w, h) * lerp(.15, 1, st); x = b[0] * (w / 2 - r) + b[2] * r; y = b[1] * (h / 2 - r) + b[3] * r; }
-          else if (p.kind === 'fill') { x = p.xp ? ((b[0] + .5) * xp * st - .5) * w : b[0] * w; y = b[1] * h; glow *= st; if (p.mob) glow *= p.m; if (p.xp && t > U.xp && t < U.xp + 1.3) white = clamp(1 - (xp * w - w / 2 - x) * 2) * .8; }
-          else { const m = p.alt ? p.count ? spent : paid : 0, c = o.alt || b, gx = lerp(b[0], c[0], m), gy = lerp(b[1], c[1], m); x = lerp(o.w[0], gx, st) * h; y = lerp(o.w[1], gy, st) * h; }
-          if (p.btn) { const k = p.card ? 1 : 1 - press * .1; x *= k; y *= k; if (!p.card) { white = Math.max(press * .7, p.kind === 'fill' ? 0 : paid * .5); if (p.kind === 'fill') glow += paid * .35; } }
-          x += px + o.e; y += py + o.f;
-          if (p.card >= 0) { const v = over[p.card], c = cards[p.card].at, k = 1 + v * .08; x = c[0] + (x - c[0]) * k; y = c[1] + (y - c[1]) * k + v * .08; z += v * .45; if (p.kind === 'frame') white = Math.max(white, v * .75); }
-          if (st > 0 && st < 1) { white = Math.max(white, Math.sin(st * Math.PI) * .9); z += Math.sin(st * Math.PI) * .35; }
-          y -= (1 - shown) * .12; glow *= lerp(.4, 1, shown) * lerp(.6, 1, st);
-        }
-        this.p[j] = x * Q; this.p[j + 1] = y * Q; this.p[j + 2] = z;
-        for (let n = 0; n < 3; n++) { const c = lerp(C.blue[n], p.c[n], st); this.c[j + n] = (c + (1 - c) * white) * glow; }
-      }
+      return { uT: t, uAt: { v: parts.flatMap(p => p.at) }, uIn: new Float32Array(parts.map(p => p.in)), uCard: { v: cards.flatMap(c => [c.at[0], c.at[1], 0, 0]) }, uOver: over, uCur: cur, uSeen: clamp(seen), uSweep: sweep, uGone: gone, uXp: xp, uPaid: paid, uSpent: spent, uPress: press, uM: rows * cols, uQ: Q };
     };
     return s;
   })();
@@ -547,6 +566,51 @@ window.Constellation = (() => {
     const home = new Float32Array(M * 3), tone = new Float32Array(M * 3), rank = Array.from({ length: M }, (_, i) => i), high = rank.slice().sort((a, b) => (logo.p[b * 3 + 1] - logo.p[a * 3 + 1]) || a - b);
     rank.sort((a, b) => (info[a].ord ?? info[a].late) - (info[b].ord ?? info[b].late)).forEach((i, n) => { for (let k = 0; k < 3; k++) { s.p[i * 3 + k] = home[i * 3 + k] = logo.p[high[n] * 3 + k]; s.c[i * 3 + k] = tone[i * 3 + k] = logo.c[high[n] * 3 + k]; } });
     s.page = page;
+    const f = v => v.toFixed(4), ROWS = new Float32Array(POSES * F.count * 12);
+    s.gpu = {
+      // a0 : sorte, retard, écart ; a1 : place dans le logo, écart ; a2 : couleur du logo, ligne, pose ou traînée ; a3 : couleur, instant ; a4 : place, os ou vitesse ; a5 : lettre de départ ; aS : place dans le nombre affiché
+      n: 6, data: pack(6, i => { const o = info[i], h = i * 3; return [['text', 'hero', 'speed', 'wind', 'caret', 'mark'].indexOf(o.kind), o.late, o.w[0], o.w[1], home[h], home[h + 1], home[h + 2], o.w[2], tone[h], tone[h + 1], tone[h + 2], o.line ?? o.lag ?? o.k, ...o.c, o.ord ?? o.go,
+        ...(o.kind === 'text' ? [o.at[0], o.at[1], 0, 0] : o.kind === 'hero' ? [...o.b, o.bone] : o.kind === 'wind' ? [o.x, o.y, o.z, o.v] : o.kind === 'speed' ? [0, 0, 0, 0] : [...o.b, 0, 0]), ...(o.from ? [o.from[0], o.from[1]] : [0, 0]), 0, 0]; }),
+      sets: SPEEDS.map((_, n) => { const d = new Float32Array(M * 3); info.forEach((o, i) => { if (o.kind === 'speed') d.set(o.at[n], i * 3); }); return d; }),
+      rows: ROWS.length, free: true,   // free : la place d'où chaque triangle du personnage a été arraché, gardée d'une image à l'autre
+      glsl: `in vec3 aS; in vec4 aF; out vec4 oF; layout(std140) uniform Pose{ vec4 uP[${POSES * F.count * 3}]; };
+      uniform float uEye,uBusy,uCrisp,uRun,uBob,uHaste,uTrail,uNamed,uHot,uFast,uDist,uMoving,uCaret; uniform vec2 uLap; uniform vec3 uPen;
+      const float WRITE=${f(L.write)}, HERO=${f(L.hero)}, FLOOR=${f(FLOOR)}, UNIT=${f(unit)}, CY=${f(cyaw)}, SY=${f(syaw)}, CT=${f(ctilt)}, ST=${f(stilt)};
+      void main(){
+        float t=uT, late=a0.y, kind=a0.x, glow=1., white=0., m; vec3 W=vec3(a0.zw,a1.w), c=a3.rgb, p=vec3(0.); oF=vec4(0.);
+        float back=ease(span(${f(L.back)}+late*.5,${f(L.back + 1.3)}+late*.3));
+        if(kind<.5){
+          float a=WRITE+a3.w*${f(TYPE)}; m=ease(span(a,a+.75)); p.xy=a4.xy; if(m==1.&&t<a+1.05) white=1.-(t-a-.75)/.3;
+          if(uBusy>0.){ float lit=max(0.,1.-abs(a2.w-uEye)); glow=mix(1.,mix(.6,1.15,lit),uBusy); white=max(white,.55*uBusy*lit); p.z=.1*lit; }
+          glow*=1.-.93*uCrisp*sat((t-a-.75)/.35);
+        } else if(kind<1.5){
+          float e=ease(span(HERO+late*.35,HERO+.75+late*.35)), u=t-a3.w; m=ease(span(WRITE+late*${f(TYPE)},WRITE+.75+late*${f(TYPE)}));
+          if(u<=0.||aF.w<.5){
+            p.xy=a5.xy;
+            if(uRun>.5){
+              int k=(int(a2.w+.5)*${F.count}+int(a4.w+.5))*3; vec4 b=vec4(a4.xyz,1.); vec3 q=vec3(dot(uP[k],b),dot(uP[k+1],b),dot(uP[k+2],b));
+              float far=late*late*uHaste*uHaste*2.6, up=(q.y-(${f(lo)}))*UNIT+uBob, deep=(q.z*CY-q.x*SY)*UNIT-far*CY;
+              p=mix(p,vec3((q.x*CY+q.z*SY)*UNIT-.1-far*SY,up*CT-deep*ST+FLOOR,up*ST+deep*CT),e); p.z+=sin(e*3.14159)*.6;
+            }
+            if(u>0.) oF=vec4(p,1.); glow=e>0.?uTrail*(1.-uHaste*(.35+late*.5)):1.-sat((m-.45)/.55); white=e>0.&&e<1.?.7*(1.-e):max(uNamed*.7,uHot*.3);
+          } else {
+            // désintégration : le triangle est arraché et emporté vers l'arrière par la vitesse
+            float w=min(u,1.4), pull=(w*.9+w*w*4.2)*(.55+late*.9); oF=aF;
+            p=aF.xyz+vec3(-pull*SY,pull*CY*ST+sin(w*5.+late*20.)*.16*w+W.y*w*.9+w*w*.25,-pull*CY*CT+W.z*w*1.6); glow=1.-ease(sat((u-.3)/.85)); white=1.-sat(u/.45);
+          }
+        } else if(kind<2.5){
+          float k=1.+(1.-sat(uLap.x/.3))*.18, u=max(0.,t-${f(L.dust)}-late*1.2); m=ease(span(WRITE+late,WRITE+.8+late));
+          p=vec3(2.3+aS.x*k-u*u*4.,FLOOR+1.75+aS.y*k+W.y*u,.2); glow=span(${f(L.loop)},${f(L.loop + .3)})*(1.-sat((u-.1)/.7))+1.-sat((m-.45)/.55); white=1.-sat(uLap.x/.4); c=mix(vec3(${C.iris.map(f)}),vec3(1.),uFast);
+        } else if(kind<3.5){
+          float q=mod(a4.x-uDist*a4.w,7.2)-3.6, a=q+a2.w*(.2+uFast*uFast*2.6), up=a4.y-FLOOR, deep=a*CY-a4.z*SY; m=ease(span(WRITE+late,WRITE+.8+late));
+          p=vec3(a*SY+a4.z*CY,up*CT-deep*ST+FLOOR,up*ST+deep*CT); glow=uMoving*(1.-a2.w*.8)*sat((3.4-abs(q))*1.2)*sat((3.5-a)*1.2)+1.-sat((m-.45)/.55);
+        } else if(kind<4.5){ m=ease(span(WRITE,WRITE+.6)); p=vec3(uPen.xy+a4.xy,.05); white=1.; glow=uCaret; }
+        else { m=ease(span(WRITE,WRITE+.6)); p=vec3(${f(X0 - .22)}+a4.x,uPen.z+a4.y,.1); white=.5; glow=m<1.?1.-m:uBusy; }
+        float q=m*(1.-back), arc=sin(q*3.14159); if(back>0.) glow=mix(glow,1.,back); white*=1.-back;
+        oP=mix(a1.xyz,vec3(p.xy*1.04+vec2(0.,.1),p.z*1.04),q)+W*arc*vec3(.9,.9,1.6);
+        oC=mix(mix(a2.rgb,c,q),vec3(1.),white)*glow;
+      }`
+    };
     // le chemin : chaque particule a 4 nombres au hasard, et deux extrémités (la tête et la fin de sa traînée)
     s.path = new Float32Array((small ? 3200 : 9000) * 10); for (let n = 0; n < s.path.length; n += 10) { const q = [rnd(), rnd(), rnd(), rnd()]; s.path.set([...q, 0, ...q, 1], n); }
     s.way = [syaw, cyaw]; s.tilt = [ctilt, stilt]; s.starts = new Float32Array(starts.map(v => v / count)); s.cols = COLS / count; s.near = 1;
@@ -572,7 +636,7 @@ window.Constellation = (() => {
         else { const x = (f - .33) / .17; bob = lerp(c, a, ease(x)) + 4 * x * (1 - x) * .03 * amp; }
         bob = lerp(bob, mid, .88);   // le corps glisse à hauteur presque constante, sans sautiller
       }
-      const hot = span(v, 90, 116) * (1 - span(t, L.dust + 1.4, L.dust + 2)), moving = span(t, L.loop, L.loop + .5) * (1 - span(t, L.dust + 1.3, L.dust + 2.1)), wrap = q => ((q % 7.2) + 7.2) % 7.2 - 3.6;
+      const hot = span(v, 90, 116) * (1 - span(t, L.dust + 1.4, L.dust + 2)), moving = span(t, L.loop, L.loop + .5) * (1 - span(t, L.dust + 1.3, L.dust + 2.1));
       // le vrai skin : mêmes os que les triangles, placés au même endroit
       this.show = ease(span(t, L.hero + .85, L.hero + 1.4)) * (t < L.dust ? 1 : 1 - span(t, L.dust, L.dust + GONE)); this.gone = t >= L.dust ? 1 : 0; this.bones = bones; this.low = lo; this.high = hi;
       // YAW : direction de la course, TILT : vue un peu d'en haut. Le skin, le chemin et le vent subissent les mêmes, donc ils restent alignés
@@ -587,41 +651,9 @@ window.Constellation = (() => {
       const trail = lerp(1, Math.max(0, fast - .2) * .75, ease(span(t, L.hero + 1, L.hero + 1.4)));
       // le curseur d'écriture suit le dernier caractère posé
       const typed = clamp((t - L.write - .75) / TYPE) * count; let k = 0; while (k < SCRIPT.length - 1 && typed >= starts[k + 1] + SCRIPT[k + 1].search(/\S/)) k++;
-      const paint = [0, 1, 2].map(n => lerp(C.iris[n], C.white[n], fast));
-      const cx = X0 + (typed - starts[k]) * CW + .05, cy = lineY(k), my = lineY(eye), big = 1.04;
-      for (let i = turn; i < live; i += hop) {
-        const o = info[i], j = i * 3, hx = home[j], hy = home[j + 1], hz = home[j + 2]; let x, y, z, glow = 1, white = 0, m, c = o.c;
-        const back = ease(span(t, L.back + o.late * .5, L.back + 1.3 + o.late * .3));
-        if (o.kind === 'text') {
-          const a = L.write + o.ord * TYPE; m = ease(span(t, a, a + .75)); [x, y] = o.at; z = 0;
-          if (m === 1 && t < a + 1.05) white = 1 - (t - a - .75) / .3;
-          if (busy) { const lit = Math.max(0, 1 - Math.abs(o.line - eye)); glow = lerp(1, lerp(.6, 1.15, lit), busy); white = Math.max(white, .55 * busy * lit); z = .1 * lit; }
-          glow *= 1 - .93 * crisp * clamp((t - a - .75) / .35);
-        } else if (o.kind === 'hero') {
-          const e = ease(span(t, L.hero + o.late * .35, L.hero + .75 + o.late * .35)), u = t - o.go; m = ease(span(t, L.write + o.late * TYPE, L.write + .75 + o.late * TYPE));
-          if (u <= 0 || !o.free) {
-            x = o.from[0]; y = o.from[1]; z = 0;
-            if (poses) { const q = poses[o.lag][o.bone], [a, b, d] = o.b, px = q[0] * a + q[4] * b + q[8] * d + q[12], py = q[1] * a + q[5] * b + q[9] * d + q[13], pz = q[2] * a + q[6] * b + q[10] * d + q[14];
-              const far = o.late * o.late * haste * haste * 2.6; x = lerp(x, (px * cyaw + pz * syaw) * unit - .1 - far * syaw, e); const up = (py - lo) * unit + bob, deep = (pz * cyaw - px * syaw) * unit - far * cyaw; y = lerp(y, up * ctilt - deep * stilt + FLOOR, e); z = lerp(0, up * stilt + deep * ctilt, e) + Math.sin(e * Math.PI) * .6; }
-            o.free = u > 0 ? [x, y, z] : null; glow = e > 0 ? trail * (1 - haste * (.35 + o.late * .5)) : 1 - span(m, .45, 1); white = e > 0 && e < 1 ? .7 * (1 - e) : Math.max(named * .7, hot * .3);
-          } else {
-            // désintégration : le triangle est arraché et emporté vers l'arrière par la vitesse
-            const w = Math.min(u, 1.4), pull = (w * .9 + w * w * 4.2) * (.55 + o.late * .9);
-            x = o.free[0] - pull * syaw; y = o.free[1] + pull * cyaw * stilt + Math.sin(w * 5 + o.late * 20) * .16 * w + o.w[1] * w * .9 + w * w * .25; z = o.free[2] - pull * cyaw * ctilt + o.w[2] * w * 1.6; glow = 1 - ease(span(u, .3, 1.15)); white = 1 - span(u, 0, .45);
-          }
-        } else if (o.kind === 'speed') {
-          const p = o.at[tick], g = span(t, L.loop, L.loop + .3), k = 1 + (1 - span(lap - tick, 0, .3)) * .18, u = Math.max(0, t - L.dust - o.late * 1.2); m = ease(span(t, L.write + o.late, L.write + .8 + o.late));
-          x = 2.3 + p[0] * k - u * u * 4; y = FLOOR + 1.75 + p[1] * k + o.w[1] * u; z = .2; glow = g * (1 - span(u, .1, .8)) + (1 - span(m, .45, 1)); white = 1 - span(lap - tick, 0, .4);
-          c = paint;
-        } else if (o.kind === 'wind') {
-          const p = wrap(o.x - dist * o.v), a = p + o.k * (.2 + fast * fast * 2.6); m = ease(span(t, L.write + o.late, L.write + .8 + o.late)); x = a * syaw + o.z * cyaw; { const up = o.y - FLOOR, deep = a * cyaw - o.z * syaw; y = up * ctilt - deep * stilt + FLOOR; z = up * stilt + deep * ctilt; } glow = moving * span(v, 20, 90) * (1 - o.k * .8) * clamp((3.4 - Math.abs(p)) * 1.2) * clamp((3.5 - a) * 1.2) + (1 - span(m, .45, 1));
-        } else if (o.kind === 'caret') { m = ease(span(t, L.write, L.write + .6)); x = cx + o.b[0]; y = cy + o.b[1]; z = .05; white = 1; glow = t > L.write + TYPE + .85 && (t > L.hero || t % .6 > .35) ? 0 : 1; }
-        else { m = ease(span(t, L.write, L.write + .6)); x = X0 - .22 + o.b[0]; y = my + o.b[1]; z = .1; white = .5; glow = m < 1 ? 1 - m : busy; }
-        const q = m * (1 - back), arc = Math.sin(q * Math.PI);
-        if (back > 0) glow = lerp(glow, 1, back); white *= 1 - back;
-        this.p[j] = lerp(hx, x * big, q) + o.w[0] * arc * .9; this.p[j + 1] = lerp(hy, y * big + .1, q) + o.w[1] * arc * .9; this.p[j + 2] = lerp(hz, z * big, q) + o.w[2] * arc * 1.6;
-        for (let n = 0; n < 3; n++) { const v = lerp(tone[j + n], c[n], q); this.c[j + n] = (v + (1 - v) * white) * glow; }
-      }
+      const cx = X0 + (typed - starts[k]) * CW + .05, cy = lineY(k), my = lineY(eye);
+      if (poses) poses.forEach((q, n) => q.forEach((m, b) => { for (let k = 0; k < 3; k++) { const j = ((n * F.count + b) * 3 + k) * 4; ROWS[j] = m[k]; ROWS[j + 1] = m[4 + k]; ROWS[j + 2] = m[8 + k]; ROWS[j + 3] = m[12 + k]; } }));
+      return { uT: t, uEye: eye, uBusy: busy, uCrisp: crisp, uRun: poses ? 1 : 0, uBob: bob, uHaste: haste, uTrail: trail, uNamed: named, uHot: hot, uLap: [lap - tick, tick], uFast: fast, uDist: dist, uMoving: moving * span(v, 20, 90), uPen: [cx, cy, my], uCaret: t > L.write + TYPE + .85 && (t > L.hero || t % .6 > .35) ? 0 : 1, set: tick, rows: poses && ROWS };
     };
     return s;
   })();
@@ -670,35 +702,27 @@ window.Constellation = (() => {
         q: [u[0] * b.s[0] / 2 * (1 + (b.top[0] - 1) * k), u[1] * b.s[1] / 2, u[2] * b.s[2] / 2 * (1 + (b.top[1] - 1) * k)] };
       return [info[i].home, b.c];
     });
-    const clamp = x => x < 0 ? 0 : x > 1 ? 1 : x, ease = x => x * x * (3 - 2 * x), LOOP = BUILT + HOLD + 2.2;
-    s.anim = time => {
-      const t = time % LOOP, off = BUILT + HOLD;
-      for (let i = turn; i < live; i += hop) {
-        const { b, home, c, late, leave, q } = info[i], j = i * 3, d = t - b.t;
+    const LOOP = BUILT + HOLD + 2.2;
+    s.anim = time => ({ uT: time % LOOP, uTime: time });
+    s.gpu = {
+      // a0 : centre de la pièce, instant ; a1 : place dans la pièce, retard ; a2 : place sur le plan, départ, hauteur de chute ; a3 : couleur, eau ou moulin ; a4 : axe du moulin, angle de l'aile
+      n: 5, data: pack(5, i => { const { b, home, c, late, leave, q } = info[i]; return [...b.at, b.t, ...q, late, home[0], home[2], leave, b.dy, ...c, b.wet ? 1 : b.hub ? 2 : 0, ...(b.hub || [0, 0, 0]), b.turn]; }),
+      glsl: `uniform float uTime;
+      void main(){
         // les triangles quittent le plan, forment la pièce en l'air, puis elle tombe à sa place ; à la fin tout redescend sur le plan
-        const back = 1 - ease(clamp((t - off - leave - (BUILT - b.t) * .07) / .8)), form = ease(clamp((d - late) / .26)) * back, f = clamp((d - .34) / .26), y0 = b.dy * (1 - f * f);
-        const lit = d < .34 ? form : Math.max(0, 1 - Math.max(0, d - .6) / .5) * back;
-        let x = b.at[0] + q[0], y = b.at[1] + q[1], z = b.at[2] + q[2];
-        if (b.hub) { const a = b.turn - time * .9, co = Math.cos(a), si = Math.sin(a); z = b.hub[2] + z; const X = x * co - y * si; y = b.hub[1] + x * si + y * co; x = b.hub[0] + X; }
-        if (b.wet) y += Math.sin(time * 2.4 + x * 3 + z * 2) * .035;
-        s.p[j] = home[0] + (x - home[0]) * form; s.p[j + 1] = (y + y0) * form; s.p[j + 2] = home[2] + (z - home[2]) * form;
-        const k = .4 + .6 * form; for (let n = 0; n < 3; n++) { const v = (form > 0 ? c[n] : C.blue[n]) * k; s.c[j + n] = v + (1 - v) * lit * .85; }
-      }
+        float d=uT-a0.w, back=1.-ease(sat((uT-${(BUILT + HOLD).toFixed(2)}-a2.z-(${BUILT.toFixed(2)}-a0.w)*.07)/.8)), form=ease(sat((d-a1.w)/.26))*back, f=sat((d-.34)/.26);
+        float lit=d<.34?form:max(0.,1.-max(0.,d-.6)/.5)*back; vec3 p=a0.xyz+a1.xyz;
+        if(a3.w>1.5){ float a=a4.w-uTime*.9, c=cos(a), s=sin(a); p=a4.xyz+vec3(p.x*c-p.y*s,p.x*s+p.y*c,p.z); }
+        else if(a3.w>.5) p.y+=sin(uTime*2.4+p.x*3.+p.z*2.)*.035;
+        vec3 home=vec3(a2.x,0.,a2.y); p.y+=a2.w*(1.-f*f); oP=mix(home,p,form);
+        oC=mix((form>0.?a3.rgb:vec3(${C.blue.map(v => v.toFixed(4))}))*(.4+.6*form),vec3(1.),lit*.85);
+      }`
     };
-    // Les pièces posées cachent ce qui est derrière elles : leurs volumes, un peu rentrés, dessinés en noir
+    // Les pièces posées cachent ce qui est derrière elles : leurs volumes, un peu rentrés, dessinés en noir par le shader VO
     const CORNERS = [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], TRI = [0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6, 0, 4, 5, 0, 5, 1, 3, 2, 6, 3, 6, 7, 0, 3, 7, 0, 7, 4, 1, 5, 6, 1, 6, 2];
     const solid = list.filter(b => !b.hub && !b.wet && b.s[2] > .04);
-    s.solid = new Float32Array(solid.length * 108);
-    s.block = (time, size) => {
-      const t = time % LOOP; let o = 0; if (t > BUILT + HOLD) size *= 1 - clamp((t - BUILT - HOLD) / .4);
-      for (const b of solid) {
-        const d = t - b.t; if (d < .3 || size < .02) continue;
-        const f = clamp((d - .34) / .26), y0 = b.dy * (1 - f * f), z = size * clamp((d - .3) / .1);
-        const v = CORNERS.map(u => { const k = (u[1] + 1) / 2, g = n => Math.max(0, b.s[n] / 2 - .035); return [b.at[0] + u[0] * g(0) * (1 + (b.top[0] - 1) * k) * z, b.at[1] + y0 + u[1] * g(1) * z, b.at[2] + u[2] * g(2) * (1 + (b.top[1] - 1) * k) * z]; });
-        for (const c of TRI) { s.solid.set(v[c], o); o += 3; }
-      }
-      return o / 3;
-    };
+    s.solid = new Float32Array(solid.flatMap(b => TRI.flatMap(n => [...CORNERS[n], ...b.at, ...b.s, ...b.top, b.t, b.dy])));   // 13 nombres par sommet
+    s.end = BUILT + HOLD; s.loop = LOOP;
     s.rest = BUILT + 1; return s;
   })();
   const scatter = shape(() => [scatterPoint(), any()]);
@@ -886,9 +910,10 @@ window.Constellation = (() => {
   void main(){ vec3 c=texture2D(uTex,vQ*.5+.5).rgb; c+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233))+uT)*43758.5)-.5)/170.*step(.004,c.b); gl_FragColor=vec4(max(c,0.),1.); }`;
   // Volumes noirs qui cachent les triangles derrière eux (la map)
   const VO = `
-  precision highp float; attribute vec3 aV; uniform float uAspect,uScale; uniform vec2 uRot,uOff;
+  precision highp float; attribute vec3 aU,aAt,aS; attribute vec4 aK; uniform float uAspect,uScale,uT,uSize; uniform vec2 uRot,uOff;
   mat2 R(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
-  void main(){ vec3 p=aV; p.xz=R(uRot.y)*p.xz; p.yz=R(uRot.x)*p.yz; p*=uScale;
+  void main(){ float d=uT-aK.z, f=clamp((d-.34)/.26,0.,1.), z=uSize*clamp((d-.3)/.1,0.,1.);   // aK : haut de la pièce, instant, hauteur de chute
+    vec3 g=max(vec3(0.),aS/2.-.035)*aU*z; g.xz*=1.+(aK.xy-1.)*(aU.y+1.)/2.; vec3 p=aAt+g+vec3(0.,aK.w*(1.-f*f),0.); p.xz=R(uRot.y)*p.xz; p.yz=R(uRot.x)*p.yz; p*=uScale;
     float w=10.-p.z; vec2 s=p.xy*2.2/w; s.x/=uAspect; s+=uOff; gl_Position=vec4(s*w,(w/15.-1.)*w,w); }`;
   const FO = `precision mediump float; void main(){ gl_FragColor=vec4(0.,0.,0.,1.); }`;
   // Le script Luau en texte net : chaque lettre apparaît quand ses triangles sont posés
@@ -967,18 +992,19 @@ window.Constellation = (() => {
     if(uVis<.999)col=mix(vec3(.66,.82,1.)*1.3,col,smoothstep(0.,.09,e));
     gl_FragColor=vec4(col,1.);
   }`;
-  const sh = (type, src) => {
-    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
-    return s;
-  };
-  const program = (v, f, keep) => {
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+  // Tous les programmes sont lancés d'abord et vérifiés à la fin : la carte graphique les prépare en même temps
+  const made = [], program = (v, f, keep, mode = gl.INTERLEAVED_ATTRIBS) => {
     const p = gl.createProgram(), locs = {};
-    gl.attachShader(p, sh(gl.VERTEX_SHADER, v)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, f)); if (keep) gl.transformFeedbackVaryings(p, keep, gl.INTERLEAVED_ATTRIBS); gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p));
+    const pair = [sh(gl.VERTEX_SHADER, v), sh(gl.FRAGMENT_SHADER, f)]; pair.forEach(x => gl.attachShader(p, x)); if (keep) gl.transformFeedbackVaryings(p, keep, mode); gl.linkProgram(p); made.push([p, pair]);
     return { p, loc: k => locs[k] ??= gl.getUniformLocation(p, k) };
   };
   const dots = program(VS, FS, ['oS', 'oG']), mesh = program(VM, FM), black = program(VO, FO), glow = program(VQ, FE), blit = program(VQ, FB), type = program(VT, FT), lane = program(VL, FL), hole = program(VQ, FH);
+  const NONE = `#version 300 es
+  precision mediump float; out vec4 o; void main(){ o=vec4(0.); }`;
+  const LIVE = Object.values(STAGES).filter(s => s.anim);
+  for (const x of LIVE) x.calc = program(CALC(x.gpu.n) + x.gpu.glsl, NONE, x.gpu.free ? ['oP', 'oC', 'oF'] : ['oP', 'oC'], gl.SEPARATE_ATTRIBS);
+  for (const [p, pair] of made) if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error([gl.getProgramInfoLog(p), ...pair.map(x => gl.getShaderInfoLog(x))].join(' '));
   let cur; const use = (pr, vao) => { cur = pr; gl.useProgram(pr.p); gl.bindVertexArray(vao); };
   const u1 = (k, v) => gl.uniform1f(cur.loc(k), v), u2 = (k, a, b) => gl.uniform2f(cur.loc(k), a, b);
   const uBones = (m, k = 'uB[0]') => gl.uniformMatrix4fv(cur.loc(k), false, m);
@@ -990,13 +1016,37 @@ window.Constellation = (() => {
   bind('aR', buf(new Float32Array(N * 4).map(rnd)), 4); bind('aP', buf(part), 1); bind('aI', buf(new Float32Array(N).map((_, i) => i < M ? i : -1)), 1);
   for (const s of Object.values(STAGES)) { s.bp = buf(s.p); s.bc = buf(s.c); }
 
+  // Prépare les données de chaque forme animée, puis run : la carte graphique écrit places et couleurs directement dans les tampons de la forme
+  const link = (x, name, b, n, stride = 0, off = 0) => { const l = gl.getAttribLocation(x.calc.p, name); if (l < 0) return; gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, stride, off); };
+  const tfCalc = gl.createTransformFeedback(); let bones0;
+  for (const x of LIVE) {
+    const g = x.gpu, b = buf(g.data); x.vao = gl.createVertexArray(); gl.bindVertexArray(x.vao);
+    for (let k = 0; k < g.n; k++) link(x, 'a' + k, b, 4, g.n * 16, k * 16);
+    if (g.sets) g.bufs = g.sets.map(buf); if (g.free) { g.keep = [0, 1].map(() => buf(new Float32Array(M * 4))); g.flip = 0; }
+    if (g.rows) { bones0 = gl.createBuffer(); gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, bones0); gl.bufferData(gl.UNIFORM_BUFFER, g.rows * 4, gl.DYNAMIC_DRAW); gl.uniformBlockBinding(x.calc.p, gl.getUniformBlockIndex(x.calc.p, 'Pose'), 0); }
+    delete g.data; delete g.sets;
+  }
+  const run = (x, u, n) => {
+    const g = x.gpu; use(x.calc, x.vao);
+    for (const k in u) {
+      const v = u[k]; if (k === 'set' || k === 'rows') continue; const l = cur.loc(k); if (!l) continue;
+      if (v.v) gl.uniform4fv(l, v.v); else if (v instanceof Float32Array) gl.uniform1fv(l, v); else if (Array.isArray(v)) gl['uniform' + v.length + 'fv'](l, v); else gl.uniform1f(l, +v);
+    }
+    if (u.rows) { gl.bindBuffer(gl.UNIFORM_BUFFER, bones0); gl.bufferSubData(gl.UNIFORM_BUFFER, 0, u.rows); }
+    if (g.bufs) link(x, 'aS', g.bufs[u.set], 3); if (g.free) link(x, 'aF', g.keep[g.flip], 4);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null); gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, tfCalc); const out = [x.bp, x.bc]; if (g.free) out.push(g.keep[g.flip = 1 - g.flip]);
+    out.forEach((b, k) => gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, k, b)); gl.enable(gl.RASTERIZER_DISCARD); gl.beginTransformFeedback(gl.POINTS); gl.drawArrays(gl.POINTS, 0, n); gl.endTransformFeedback(); gl.disable(gl.RASTERIZER_DISCARD);
+    out.forEach((_, k) => gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, k, null)); gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
+  };
+  for (const x of LIVE) run(x, x.anim(0), M);   // première position, et la carte graphique est prête avant qu'on arrive sur la section
+
   const quad = buf(new Float32Array([-1, -1, 3, -1, -1, 3])), vQuad = [glow, blit, hole].map(pr => {
     const v = gl.createVertexArray(); gl.bindVertexArray(v); gl.bindBuffer(gl.ARRAY_BUFFER, quad);
     const l = gl.getAttribLocation(pr.p, 'aQ'); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 0, 0); return v;
   });
   const lightTex = gl.createTexture(), lightBuf = gl.createFramebuffer(); let lw = 1, lh = 1;
   const vBlack = gl.createVertexArray(); gl.bindVertexArray(vBlack);
-  const bBlack = buf(STAGES.map.solid); { const l = gl.getAttribLocation(black.p, 'aV'); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 3, gl.FLOAT, false, 0, 0); }
+  buf(STAGES.map.solid); [['aU', 3, 0], ['aAt', 3, 12], ['aS', 3, 24], ['aK', 4, 36]].forEach(([n, k, o]) => { const l = gl.getAttribLocation(black.p, n); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, k, gl.FLOAT, false, 52, o); });
 
   const vType = gl.createVertexArray(); gl.bindVertexArray(vType); buf(STAGES.code.sheet);
   { const l = gl.getAttribLocation(type.p, 'aS'); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 4, gl.FLOAT, false, 0, 0); }
@@ -1038,8 +1088,7 @@ window.Constellation = (() => {
   addEventListener('resize', resize); resize();
 
   let stages = [], p = 0, fall = 0, walk = 0, last = 0, seg = -1, spinT = 0, wrapN = 0, wrapSeg = -1, wasRest = true, boomed = false, warp = null, drift = 0, driftOff = 0;
-  const LIVE = Object.values(STAGES).filter(s => s.anim); LIVE.forEach(s => { s.clock = s.idle = 0; }); let cost = 0, stamp = 0, zone = '', rehearsed = 0;
-  const rehearse = ['code', 'vortex', 'thumb', 'ui', 'map', 'cube'].map(n => [STAGES[n], { code: L.end, vortex: CYCLE, map: BUILT + HOLD + 2.2, cube: STEP * 13 }[n] || 16]);
+  LIVE.forEach(s => { s.clock = s.idle = 0; }); let stamp = 0, zone = '';
   const sm = [9, 9], lk = [0, 0], mix = (a, b, t) => a + (b - a) * t;
 
   /* ---------- Appui long dans le vide : un mini trou noir avale les triangles du site, puis souffle tout quand on relâche ---------- */
@@ -1093,12 +1142,11 @@ window.Constellation = (() => {
 
   const frame = time => {
     const dt = Math.min(.05, time - last || .016); last = time;
-    const now = performance.now(); if (state.intro >= 1 && !state.still) power.tick(now - stamp, cost, zone); stamp = now;
+    const now = performance.now(); if (state.intro >= 1 && !state.still) power.tick(now - stamp, zone); stamp = now;
     if (sharp !== power.sharp) { sharp = power.sharp; resize(); }
-    hop = power.hop;
     // Le nombre de triangles glisse vers le réglage : vite pour baisser, doucement pour monter. Pendant le trou noir il ne peut que baisser
     { const goal = power.share, was = live; if (goal < flow || !pit.live) flow += (goal - flow) * (1 - Math.exp(-dt * (goal < flow ? 5 : 1.6))); if (Math.abs(goal - flow) < .002) flow = goal;
-      power.now = flow; live = Math.min(M, Math.ceil(flow * (M + BAND))); if (live > was) for (const x of LIVE) x.idle = 0; }
+      live = Math.min(M, Math.ceil(flow * (M + BAND))); if (live > was) for (const x of LIVE) x.idle = 0; }
     // Chaque frontière entre deux sections fait avancer la transformation
     // from, span : début et longueur de la transformation, en hauteurs d'écran. Plus courte sur mobile, où les sections sont plus petites
     let target = 0; const [from, span] = W < 900 ? [.88, .66] : [.95, .8];
@@ -1125,28 +1173,15 @@ window.Constellation = (() => {
     if (seg !== i) { gl.bindVertexArray(vDots); seg = i; bind('aA', A.bp, 3); bind('aB', B.bp, 3); bind('aCA', A.bc, 3); bind('aCB', B.bc, 3); }
 
     // Le cube se modèle, la map se construit, la galaxie explose : chacun repart du début à chaque arrivée sur sa section
-    if (small && A !== B && A.anim && B.anim && e > .75) hop = 2;   // deux formes animées à la fois : chacune une image sur deux, pour ne pas doubler le calcul
-    const began = performance.now(); turn = hop > 1 ? 1 - turn : 0;
     for (const x of LIVE) {
       if (A !== x && B !== x) { x.clock = x.idle = 0; continue; }
       if (state.still) x.clock = x.rest; else if (A === x || e > .75) x.clock += dt; else x.clock = 0;
       { const q = Math.min(1, Math.max(0, A === x ? 1 - k / .15 : (k - .85) / .15)); x.near = q * q * (3 - 2 * q); }   // part de la section à l'écran
       if (x.clock) x.idle = 0; else if (++x.idle > 2) continue;   // forme encore à l'arrêt : déjà calculée
-      x.anim(x.clock);
-      gl.bindBuffer(gl.ARRAY_BUFFER, x.bp); gl.bufferSubData(gl.ARRAY_BUFFER, 0, x.p, 0, live * 3);
-      gl.bindBuffer(gl.ARRAY_BUFFER, x.bc); gl.bufferSubData(gl.ARRAY_BUFFER, 0, x.c, 0, live * 3);
+      run(x, x.anim(x.clock), live);
     }
 
-    // Répétition : une animation pas encore vue est jouée en miniature, sans l'afficher, un instant par image.
-    // Le navigateur prépare ainsi son code à l'avance, au lieu de le découvrir (et de ramer) la première fois
-    const spent = performance.now() - began;
-    if (rehearse.length && state.intro >= 1 && !state.still) {
-      const [x, end] = rehearse[0], full = live, step = turn, pass = hop;
-      if (x === A || x === B) rehearse.push(rehearse.shift());
-      else { live = Math.min(full, 350); hop = 1; turn = 0; const at = (rehearsed * .618 % 1) * end; x.anim(at); x.anim(at + .016); live = full; hop = pass; turn = step; x.clock = x.idle = 0; if (++rehearsed >= 48) { rehearsed = 0; rehearse.shift(); } }
-    }
-
-    cost = A.anim || B.anim ? spent : 0; { const x = k < .5 ? ia : ib; zone = STAGES[stages[x].name].anim ? stages[x].name : ''; }
+    { const x = k < .5 ? ia : ib; zone = STAGES[stages[x].name].anim ? stages[x].name : ''; }
 
     // Plus on défile vite, plus la chute accélère
     const spd = Math.min(1, Math.abs(state.vel) / 22);
@@ -1232,9 +1267,8 @@ window.Constellation = (() => {
     // Dès que la map se transforme, ses volumes rétrécissent et laissent passer les triangles
     const Mp = STAGES.map, full = (A === Mp ? 1 - st(k / .12) : B === Mp ? st((k - .85) / .15) : 0) * Math.max(0, 1 - pit.eat * 4) * (1 - Math.min(1, blow * 4));
     if (full > 0) {
-      const n = Mp.block(Mp.clock, full);
-      gl.disable(gl.BLEND); use(black, vBlack); gl.bindBuffer(gl.ARRAY_BUFFER, bBlack); gl.bufferSubData(gl.ARRAY_BUFFER, 0, Mp.solid, 0, n * 3);
-      u1('uAspect', asp); u1('uScale', scale); u2('uOff', ...off); u2('uRot', ...rot); gl.drawArrays(gl.TRIANGLES, 0, n);
+      const mt = Mp.clock % Mp.loop; gl.disable(gl.BLEND); use(black, vBlack); u1('uT', mt); u1('uSize', full * (1 - Math.min(1, Math.max(0, (mt - Mp.end) / .4))));
+      u1('uAspect', asp); u1('uScale', scale); u2('uOff', ...off); u2('uRot', ...rot); gl.drawArrays(gl.TRIANGLES, 0, Mp.solid.length / 13);
     }
 
     if (lum > .004) {
