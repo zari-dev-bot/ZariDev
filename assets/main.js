@@ -21,7 +21,7 @@ const goTo = y => {
   const from = lenis.scroll, d = Math.abs(y - from) / innerHeight, smooth = t => -(Math.cos(Math.PI * t) - 1) / 2;
   if (d <= 2.5) return lenis.scrollTo(y, { duration: 1 + d * .35, easing: smooth });
   // Loin : le texte s'efface, les particules se transforment directement en la forme d'arrivée, le nouveau texte apparaît
-  const page = $('main'); jumping = true; K?.hold(); Sound.leap();
+  const page = $('main'); jumping = true; K?.hold();
   gsap.to(page, { opacity: 0, duration: .35, ease: 'sine.in', overwrite: true, onComplete: () => {
     K?.warp(1.5);
     lenis.scrollTo(y, { immediate: true, force: true });
@@ -61,7 +61,6 @@ if (!reduce) {
   const R = gsap.utils.random; let tl;
   $('.logo').addEventListener('click', () => {
     if (tl?.isActive()) return;
-    Sound.shatter(-.8, 1.7);
     tl = gsap.timeline()
       .set(box, { opacity: 1 }).set(body, { opacity: 0 }).to(facets, { opacity: 0, duration: .2 }, 0)
       // Départ : de la droite vers la gauche, dans le sens des éclats
@@ -82,8 +81,6 @@ if (K) {
   if (!reduce) K.state.onBoom = () => gsap.timeline().fromTo(hit, { x: 0, y: 0, rotation: 0 }, { x: -26, y: 6, rotation: -.7, duration: .09, delay: .12, ease: 'power2.out' }).to(hit, { x: 0, y: 0, rotation: 0, duration: 1.3, ease: 'elastic.out(1,.28)' });
   if (reduce) K.state.intro = 1; else gsap.to(K.state, { intro: 1, duration: 2.6, ease: 'none', delay: .1 });
   gsap.ticker.add(t => { K.state.vel = lenis ? lenis.velocity : 0; K.frame(t); });
-  // Sons (voir sound.js) : ils suivent le trou noir, le défilement et les animations
-  if (!reduce) { Sound.button($('#sound')); gsap.ticker.add((t, ms) => Sound.frame(K, Math.min(.05, ms / 1000))); }
   if (fine && !reduce) {
     addEventListener('pointermove', e => { const m = [e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2]; K.state.mouse = m; K.state.look = m; });
     document.documentElement.addEventListener('pointerleave', () => { K.state.mouse = [9, 9]; });
@@ -94,7 +91,6 @@ if (K) {
 let breaking;
 const breakAvatar = () => {
   if (!K || !['avatar', 'wave'].includes(K.stage()) || breaking?.isActive()) return;
-  Sound.shatter(K.center()[0] * 2 - 1, 1.35, 16);
   breaking = gsap.timeline()
     .to(K.state, { break: 1, duration: reduce ? .01 : .9, ease: 'expo.out' })
     .to(K.state, { break: 0, duration: reduce ? .01 : 1.1, ease: 'back.out(1.3)' }, '+=.45');
@@ -131,13 +127,12 @@ document.fonts.ready.then(() => {
   const nav = $('#nav'), splits = new Map();
   // Souffle du trou noir : le personnage éclate, les titres partent lettre par lettre, le reste bloc par bloc, puis tout revient
   if (K && !reduce) K.state.onBang = (nx, ny, f) => {
-    Sound.blast(nx, f);
     if (['avatar', 'wave'].includes(K.stage())) {
       breaking?.kill(); breaking = gsap.timeline().to(K.state, { break: .35 + f * 1.15, duration: 1.1, ease: 'expo.out' }).to(K.state, { break: 0, duration: 1.7, ease: 'power3.inOut' }, '+=.2');
     }
     const cx = (nx + 1) / 2 * innerWidth, cy = (1 - ny) / 2 * K.state.tall, all = [];
     splits.forEach((chars, h) => { const r = h.getBoundingClientRect(); if (r.bottom > 0 && r.top < innerHeight) chars.forEach(c => all.push([c, 1])); });
-    $$('.logo, .nav nav a, .sound, .hero-copy > *, .reset, #manifesto > *, .skill .col > :not(h2), .intro p, .shot, .meta, .filters > *, .marquee li, .contact .wrap > p, .contact .actions > *, footer > *, #how > *').forEach(e => all.push([e, 0]));
+    $$('.logo, .nav nav a, .hero-copy > *, .reset, #manifesto > *, .skill .col > :not(h2), .intro p, .shot, .meta, .filters > *, .marquee li, .contact .wrap > p, .contact .actions > *, footer > *, #how > *').forEach(e => all.push([e, 0]));
     // On mesure tout, puis on anime tout
     all.map(([e, letter]) => [e, letter, e.getBoundingClientRect()]).forEach(([e, letter, r]) => {
       if (!r.width || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) return;
@@ -170,8 +165,7 @@ document.fonts.ready.then(() => {
     read.removeAttribute('id'); read.className = 'sr'; man.before(read); man.setAttribute('aria-hidden', 'true');
     const letters = new SplitText(man, { type: 'words,chars', aria: 'none' }).chars, last = [];
     const HEAD = 5, TAIL = 16, front = { at: -HEAD };   // longueur de la vague, en lettres : devant, derrière
-    let said = 0;
-    const surf = () => { const w = Math.floor(front.at / 6); if (w !== said) { said = w; if (w >= 0 && w * 6 < letters.length) Sound.word(w); } letters.forEach((c, i) => {
+    const surf = () => letters.forEach((c, i) => {
       const d = gsap.utils.clamp(-HEAD, TAIL, front.at - i);
       if (last[i] === d) return;
       last[i] = d;
@@ -179,7 +173,7 @@ document.fonts.ready.then(() => {
       c.style.transform = k ? `translateY(${-.34 * k}em) rotate(${(d < 0 ? 1 : -1) * k * (1 - k) * 40}deg)` : '';
       c.style.color = ramp(Math.min(1, k * 1.15));
       c.style.opacity = d < 0 ? .12 + .88 * k : 1;
-    }); };
+    });
     surf();
     gsap.to(front, { at: letters.length + TAIL, ease: 'none', onUpdate: surf, scrollTrigger: { trigger: '.manifesto', start: 'top 45%', end: 'bottom 115%', scrub: .5 } });
 
@@ -194,17 +188,17 @@ document.fonts.ready.then(() => {
     };
     $$('[data-enter]').forEach(h => {
       const sec = h.closest('section');
-      gsap.timeline({ scrollTrigger: { trigger: h, start: () => innerWidth < 900 && h.closest('.skill') ? 'top 92%' : 'top 72%', toggleActions: 'play none none reverse' }, onStart: () => { h.ready = false; Sound.title(splits.get(h).length, enter[h.dataset.enter].stagger.each || enter[h.dataset.enter].stagger); }, onComplete: () => { h.ready = true; } })
+      gsap.timeline({ scrollTrigger: { trigger: h, start: () => innerWidth < 900 && h.closest('.skill') ? 'top 92%' : 'top 72%', toggleActions: 'play none none reverse' }, onStart: () => { h.ready = false; }, onComplete: () => { h.ready = true; } })
         .from(splits.get(h), enter[h.dataset.enter])
         .from($$('.body, .level, .see, .actions', sec), { opacity: 0, x: sec.matches('.right') ? 60 : -60, duration: .9, ease: 'expo.out', stagger: .09 }, .35);
     });
 
     // Niveau : les triangles s'allument un par un pendant que le pourcentage monte
     $$('.level').forEach(l => {
-      const max = +l.dataset.level, num = $('b', l), tris = $$('.tris i', l), o = { v: 0 }; let lit = 0;
+      const max = +l.dataset.level, num = $('b', l), tris = $$('.tris i', l), o = { v: 0 };
       num.textContent = '0 %'; tris.forEach(t => t.classList.remove('on'));
       gsap.to(o, { v: max, duration: 1.5, ease: 'power2.out', delay: .35, scrollTrigger: { trigger: l, start: () => innerWidth < 900 ? 'top 95%' : 'top 80%', toggleActions: 'play none none reset' },
-        onUpdate: () => { num.textContent = Math.round(o.v) + ' %'; tris.forEach((t, i) => t.classList.toggle('on', i < Math.round(o.v / 5))); const n = Math.round(o.v / 5); if (n > lit) Sound.tri(n / 20, n / 20 - .5); lit = n; } });
+        onUpdate: () => { num.textContent = Math.round(o.v) + ' %'; tris.forEach((t, i) => t.classList.toggle('on', i < Math.round(o.v / 5))); } });
     });
   }
 
@@ -246,20 +240,16 @@ document.fonts.ready.then(() => {
   // Titres : les lettres proches de la souris se soulèvent et changent de couleur
   splits.forEach((chars, h) => {
     if (!h.dataset.enter && !h.matches('.hero h1')) h.ready = true;
-    let key = -1;
     h.addEventListener('pointermove', e => {
       if (!h.ready) return;
       const R = parseFloat(getComputedStyle(h).fontSize) * 1.5;
       const mid = chars.map(c => { const r = c.parentElement.getBoundingClientRect(); return [r.left + c.offsetLeft + c.offsetWidth / 2, r.top + r.height / 2]; });
-      // Chaque lettre a sa note, comme un xylophone
-      const at = mid.reduce((b, m, i) => Math.hypot(m[0] - e.clientX, m[1] - e.clientY) < Math.hypot(mid[b][0] - e.clientX, mid[b][1] - e.clientY) ? i : b, 0); if (at !== key) { key = at; Sound.hover('letter', at % 12, e.clientX / innerWidth * 2 - 1); }
       chars.forEach((c, i) => {
         const dx = mid[i][0] - e.clientX, k = Math.max(0, 1 - Math.hypot(dx, mid[i][1] - e.clientY) / R);
         gsap.to(c, { y: -k * R * .2, rotation: dx / R * k * 18, color: ramp(Math.min(1, k * 1.15)), duration: .35, ease: 'power3.out', overwrite: 'auto' });
       });
     });
     h.addEventListener('pointerleave', () => {
-      key = -1;
       if (h.ready) gsap.to(chars, { y: 0, rotation: 0, color: '#ffffff', duration: .9, ease: 'elastic.out(1,.45)', stagger: { each: .008, from: 'random' }, overwrite: 'auto' });
     });
   });
