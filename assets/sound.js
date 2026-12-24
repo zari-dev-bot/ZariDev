@@ -1,5 +1,5 @@
 /* Sons du site : un son par moment, choisi dans SONS ci-dessous. Sources : SND Sine (snd.dev) et UI SFX Zen (uisfx.com, CC0), avec des subs, des trous noirs et des explosions calculés pour le site.
-   Les fichiers sont dans assets/sons et ne se téléchargent que si le visiteur active le son. Coupés par défaut. */
+   Les fichiers sont dans assets/sons et se téléchargent une fois la page affichée, sauf si le visiteur a coupé le son. Actifs par défaut. */
 window.Sound = (() => {
   // ★ RÉGLAGES : pour chaque moment, le son (fichier dans assets/sons, '' = pas de son) et son volume
   const SONS = {
@@ -8,7 +8,7 @@ window.Sound = (() => {
     // Appui long dans le vide
     trounoir: ['choix/trou-05', 1], souffle: ['choix/explosion-07', 1],
     // Défilement et personnage
-    descendre: ['', 0.8], monter: ['', 0.8], saut: ['', 0.8], casse: ['choix/casse-08', 1.1], recompose: ['', 0.9], fond: ['fond', 0.1],
+    descendre: ['', 0.8], monter: ['', 0.8], saut: ['', 0.8], casse: ['choix/casse-08', 1.1], recompose: ['', 0.9],
     // Blender
     'cube-coupe': ['', 0.7], 'cube-tire': ['choix/touche-10', 0.7], 'cube-rentre': ['choix/pose-24', 0.7], 'cube-rond': ['mix/expand', 0.8], 'cube-carre': ['mix/collapse', 0.8],
     // Mapper : l'île
@@ -29,7 +29,6 @@ window.Sound = (() => {
   const prises = id => PRISES[id] ? Array.from({ length: PRISES[id] }, (_, i) => id + (i + 1)) : [id];
   const PETITS = /touche|frappe|pose|hover|typing|progress|snap|drop/;   // très répétés : la hauteur change un tout petit peu à chaque fois
   const TROUS = { main: 'trounoir', vortex: 'vfx-trou' };
-  const EDGE = .3;   // marge de la boucle du fond, pour un raccord inaudible
   const lim = v => Math.max(-1, Math.min(1, v));
 
   // Le moteur est séparé du bouton pour pouvoir être testé hors ligne. bank : les sons décodés, remplis au fur et à mesure
@@ -49,7 +48,7 @@ window.Sound = (() => {
     };
 
     // Un geste d'animation, un son. a : volume, x : côté, lap : numéro du tour. La partition est dans constellation.js
-    let laid = -1, bed = null, low = 0, hum = null, seen = { name: '', t: 0 }, ici = 'ui';
+    let laid = -1, low = 0, hum = null, seen = { name: '', t: 0 }, ici = 'ui';
     const cues = {
       none() {}, spark() {},
       slice(t, a, x) { play('cube-coupe', t, a, x); },
@@ -85,11 +84,6 @@ window.Sound = (() => {
     const me = {
       ctx, master, bank, play, touch,
       duck(k) { if (k === low) return; low = k; glide(world.gain, .7 * (1 - k), k ? .08 : .6); },
-      ambient() {
-        const [id, v] = SONS.fond; if (bed && bed.id !== id) { const o = bed; bed = null; glide(o.g.gain, 0, .2); o.s.stop(ctx.currentTime + 1.2); }
-        if (bed) { if (bed.v !== v) { bed.v = v; glide(bed.g.gain, v, .1); } return; } if (!id || !bank[id]) return;
-        const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = G(0, main), e = id === 'fond' ? EDGE : 0; f.type = 'lowpass'; f.frequency.value = 420; f.connect(g); s.buffer = bank[id]; s.loop = true; if (e) { s.loopStart = e; s.loopEnd = s.buffer.duration - e; s.playbackRate.value = .7; } s.connect(f); s.start(ctx.currentTime, e + Math.random() * 9); glide(g.gain, v, 1.5); bed = { id, v, s, g };
-      },
       // Suit une animation : s vient de constellation.js, score est sa partition
       scene(s, score) {
         if (!s || s.near < .05) { seen.name = ''; return; }
@@ -122,22 +116,52 @@ window.Sound = (() => {
   const here = document.currentScript?.src || location.href;
   const load = (ctx, bank = {}, ids = Object.values(SONS).map(s => s[0])) => Promise.all([...new Set(ids.filter(Boolean).flatMap(prises))].filter(n => !bank[n]).map(async n => { try { const b = await (await fetch(new URL('sons/' + n + '.mp3', here))).arrayBuffer(); bank[n] = await new Promise((ok, no) => ctx.decodeAudioData(b, ok, no)); } catch {} })).then(() => bank);
 
-  let E = null, on = false, nap;
+  const bank = {};   // les sons décodés
+  let E = null, on = true, nap;
   const save = v => { try { localStorage.setItem('son', v); } catch {} };
   const wake = () => {
     if (!on || document.hidden) return;
-    if (!E) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return; const c = new C({ latencyHint: 'interactive' }), bank = {}; E = engine(c, bank); load(c, bank); }
+    if (!E) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return; const c = new C({ latencyHint: 'interactive' }); E = engine(c, bank); load(c, bank); }
     clearTimeout(nap); if (E.ctx.state !== 'running') E.ctx.resume().catch(() => {});
     const g = E.master.gain, t = E.ctx.currentTime; g.cancelScheduledValues(t); g.setTargetAtTime(VOLUME, t, .03);
   };
   const sleep = () => { if (!E) return; E.stop(); const g = E.master.gain, t = E.ctx.currentTime; g.cancelScheduledValues(t); g.setTargetAtTime(0, t, .04); clearTimeout(nap); nap = setTimeout(() => E.ctx.suspend(), 350); };
   const say = (fn, ...a) => { if (on && !document.hidden && E?.ctx.state === 'running') E[fn](...a); };
 
+  // Le bouton : un haut-parleur en triangles, comme le logo. Au clic tout se désintègre, puis les mêmes triangles se reforment : des ondes si le son est actif, une croix s'il est coupé
+  const icon = b => {
+    const NS = 'http://www.w3.org/2000/svg', make = (tag, at, to) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); to.append(e); return e; };
+    const svg = b.querySelector('svg'), R = gsap.utils.random, tint = gsap.utils.interpolate(['#1f55ff', '#38a4ff', '#8be0ff', '#ffffff']); svg.textContent = '';
+    const one = (pts, on, off, wave) => { const g = make('g', wave ? { class: 'w' } : {}, svg); make('path', { d: `M${pts.join(' ')}z` }, g); return { g, on, off }; };
+    // Le corps : [les 3 points, éclat de la facette]
+    const M = [12.2, 12], body = [[[2, 8], [8, 8], [2, 16], .1], [[8, 8], [8, 16], [2, 16], 0], [[8, 8], [17, 2], M, .42], [[17, 2], [17, 9], M, .62], [[17, 9], [17, 15], M, .5], [[17, 15], [17, 22], M, .3], [[17, 22], [8, 16], M, .12], [[8, 16], [8, 8], M, .24]].map(([p, q, r, k], i) => {
+      const x = (p[0] + q[0] + r[0]) / 3, y = (p[1] + q[1] + r[1]) / 3, at = { x, y, rotation: 0, scale: .93, opacity: 1 };
+      return one([p, q, r].map(v => (v[0] - x).toFixed(2) + ' ' + (v[1] - y).toFixed(2)), { ...at, fill: tint(k) }, { ...at, fill: ['#6f7788', '#5d6475', '#9aa2b3', '#aab2c2', '#8b93a5', '#747c8e', '#666d7e', '#7d8597'][i] });
+    });
+    // Les ondes, 3 puis 5 triangles, qui deviennent les deux barres de la croix
+    const waves = [[7.6, -42], [7.6, 0], [7.6, 42], [14.4, -50], [14.4, -25], [14.4, 0], [14.4, 25], [14.4, 50]].map(([d, a], i) => {
+      const c = a * Math.PI / 180, far = d > 10, k = [-5, -1.9, 1.9, 5][i % 4], way = i < 4 ? 1 : -1;
+      return one(['2.5 0', '-1.5 2.3', '-1.5 -2.3'], { x: 15 + d * Math.cos(c), y: 12 + d * Math.sin(c), rotation: a, scaleX: far ? 1 : .86, scaleY: far ? 1 : .86, opacity: 1, fill: tint(far ? .94 - Math.abs(a) / 300 : .68) }, { x: 26 + k, y: 12 + k * way, rotation: 45 * way + (k < 0 ? 180 : 0), scaleX: 1.05, scaleY: .62, opacity: 1, fill: '#d5dae4' }, true);
+    });
+    const all = [...body, ...waves]; let tl; gsap.set(all.map(o => o.g), { svgOrigin: '0 0' });
+    return (on, still) => {
+      tl?.kill(); if (still) return all.forEach(o => gsap.set(o.g, on ? o.on : o.off));
+      tl = gsap.timeline();
+      all.forEach((o, i) => {
+        const to = on ? o.on : o.off, a = Math.atan2(to.y - 12, to.x - 16) + R(-.7, .7), d = R(9, 24), late = to.x / 34 * .16;   // la casse part de droite, la reconstruction de gauche
+        tl.to(o.g, { x: '+=' + Math.cos(a) * d, y: '+=' + Math.sin(a) * d, rotation: '+=' + R(-150, 150), scale: R(.25, .6), opacity: R(.35, .9), duration: .42, ease: 'power2.out' }, .16 - late)
+          .to(o.g, { ...to, duration: .72, ease: 'power3.inOut' }, .5 + late);
+      });
+    };
+  };
   const button = b => {
-    const show = () => b.setAttribute('aria-pressed', on);
-    try { on = localStorage.getItem('son') === '1'; } catch {}
-    b.hidden = false; show();
+    const draw = icon(b), show = still => { b.setAttribute('aria-pressed', on); draw(on, still); };
+    try { on = localStorage.getItem('son') !== '0'; } catch {}
+    b.hidden = false; show(true);
     b.addEventListener('click', () => { on = !on; save(on ? '1' : '0'); show(); if (on) wake(); else sleep(); });
+    // Les sons se préparent une fois la page affichée, pour être prêts au premier geste
+    const ready = () => setTimeout(() => { const O = window.OfflineAudioContext; if (on && O && !navigator.connection?.saveData) load(new O(2, 1, 48000), bank); }, 2500);
+    if (document.readyState === 'complete') ready(); else addEventListener('load', ready, { once: true });
     // Le navigateur n'autorise le son qu'après un geste : on le réveille au premier
     for (const n of ['pointerdown', 'pointerup', 'keydown']) addEventListener(n, () => { if (on && E?.ctx.state !== 'running') wake(); }, { passive: true });
     document.addEventListener('visibilitychange', () => document.hidden ? sleep() : E && wake());
@@ -149,7 +173,7 @@ window.Sound = (() => {
     const s = K.state, held = (s.charge ?? -1) >= 0, big = !!document.querySelector('dialog[open]'), sc = s.scene;
     calm = held ? 1.6 : calm - dt; E.duck(big ? 1 : calm > 0 ? .75 : 0);
     if (held) E.hole(s.charge, s.grab ? s.grab[0] : 0, dt); else if (sc?.name === 'vortex' && sc.load > 0 && sc.near > .3) E.hole(sc.load * .7, sc.x * .5, dt, sc.near * REPEAT[Math.min(2, sc.t / K.score.vortex[0] | 0)], 'vortex'); else E.hole(-1, 0, dt);
-    E.ambient(); E.scene(sc, K.score);
+    E.scene(sc, K.score);
     const n = K.index(); if (n !== spot) { if (spot >= 0) E.morph(n, n > spot, far); spot = n; far = false; }
   };
   const live = {}; for (const k of ['blast', 'shatter', 'hover', 'click', 'tri', 'word', 'title']) live[k] = (...a) => say(k, ...a);
