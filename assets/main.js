@@ -73,6 +73,87 @@ if (!reduce) {
   });
 }
 
+// Lettres proches de la souris : elles se soulèvent et changent de couleur (titres et phrase d'entrée)
+const ramp = gsap.utils.interpolate(['#ffffff', '#4c86ff', '#8fd0ff']);
+const lift = (h, chars) => {
+  let key = -1;
+  h.addEventListener('pointermove', e => {
+    if (!h.ready) return;
+    const R = parseFloat(getComputedStyle(h).fontSize) * 1.5;
+    const mid = chars.map(c => { const r = c.parentElement.getBoundingClientRect(); return [r.left + c.offsetLeft + c.offsetWidth / 2, r.top + r.height / 2]; });
+    // Un petit son à chaque lettre survolée
+    const at = mid.reduce((b, m, i) => Math.hypot(m[0] - e.clientX, m[1] - e.clientY) < Math.hypot(mid[b][0] - e.clientX, mid[b][1] - e.clientY) ? i : b, 0); if (at !== key) { key = at; Sound.hover('letter', at % 12, e.clientX / innerWidth * 2 - 1); }
+    chars.forEach((c, i) => {
+      const dx = mid[i][0] - e.clientX, k = Math.max(0, 1 - Math.hypot(dx, mid[i][1] - e.clientY) / R);
+      gsap.to(c, { y: -k * R * .2, rotation: dx / R * k * 18, color: ramp(Math.min(1, k * 1.15)), duration: .35, ease: 'power3.out', overwrite: 'auto' });
+    });
+  });
+  h.addEventListener('pointerleave', () => {
+    key = -1;
+    if (h.ready) gsap.to(chars, { y: 0, rotation: 0, color: '#ffffff', duration: .9, ease: 'elastic.out(1,.45)', stagger: { each: .008, from: 'random' }, overwrite: 'auto' });
+  });
+};
+
+/* ---------- Entrée : « Clique pour entrer », une fois par visite ---------- */
+// Pas d'entrée si on arrive par un lien vers une section, si on recharge la page, ou si les animations sont réduites
+let entered = Promise.resolve();
+// La phrase se défait en triangles à partir du clic, et ils rejoignent ceux qui forment le personnage
+const crumble = (door, words, chars, from) => {
+  const cv = document.createElement('canvas'), c = cv.getContext('2d'), d = Math.min(devicePixelRatio, 1.5), W = innerWidth, H = innerHeight, rnd = gsap.utils.random;
+  cv.width = W * d; cv.height = H * d; cv.className = 'crumble';
+  // On redessine chaque lettre là où elle est, puis on lit ses pixels
+  const cs = getComputedStyle(words), box = words.getBoundingClientRect(), size = parseFloat(cs.fontSize);
+  const w = Math.ceil(box.width), h = Math.ceil(box.height), q = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d', { willReadFrequently: true });
+  q.font = `${cs.fontWeight} ${size}px ${cs.fontFamily}`; q.fillStyle = '#fff'; q.translate(-box.left, -box.top);
+  chars.forEach(ch => {
+    const r = ch.parentElement.getBoundingClientRect(), m = q.measureText(ch.textContent), up = m.fontBoundingBoxAscent;
+    q.fillText(ch.textContent, r.left + ch.offsetLeft, r.top + (r.height - up - m.fontBoundingBoxDescent) / 2 + up + gsap.getProperty(ch, 'y'));
+  });
+  const px = q.getImageData(0, 0, w, h).data;
+  const step = Math.max(1.4, size / (fine ? 21 : 15)), [cx, cy] = K.center(), bits = [], far = Math.max(1, box.width);
+  for (let y = 0; y < h; y += step) for (let x = 0; x < w; x += step) {
+    const X = x + rnd(0, step), Y = y + rnd(0, step); if (!(px[((Y | 0) * w + (X | 0)) * 4 + 3] > 110)) continue;
+    const sx = box.left + X, sy = box.top + Y, a = rnd(0, 6.28), g = rnd(.04, .15) * Math.min(W, H);
+    bits.push({ sx, sy, mx: sx + Math.cos(a) * g * 1.5, my: sy + Math.sin(a) * g - H * .05, ex: cx * W + (rnd(-1, 1) + rnd(-1, 1)) * W * (fine ? .1 : .2), ey: cy * H + (rnd(-1, 1) + rnd(-1, 1)) * H * .09,
+      at: Math.abs(sx - from) / far * .5 + rnd(0, .12), len: rnd(1.1, 1.6), r: step * rnd(.6, .95), big: fine ? rnd(2.4, 5.2) : rnd(1.3, 2.4), a, turn: rnd(-2, 2), tint: rnd(0, 3) | 0 });
+  }
+  door.after(cv);
+  gsap.to(chars, { opacity: 0, duration: .2, delay: i => { const r = chars[i].getBoundingClientRect(); return Math.abs(r.left + r.width / 2 - from) / far * .5; }, ease: 'none' });
+  gsap.to(words, { '--veil': 0, duration: .5 });
+  const inks = [['#ffffff', '#2f6bff'], ['#ffffff', '#4c9dff'], ['#ffffff', '#8fd0ff']].map(p => { const f = gsap.utils.interpolate(...p); return [0, .2, .4, .6, .8, 1].map(f); });
+  const state = { t: 0 };
+  gsap.to(state, { t: 2.3, duration: 2.3, ease: 'none', onUpdate: () => {
+    c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, W, H);
+    for (const b of bits) {
+      const u = (state.t - b.at) / b.len; if (u >= 1) continue;
+      const v = Math.max(0, u), k = (1 - Math.cos(Math.PI * v)) / 2, q = 1 - k, x = q * q * b.sx + 2 * q * k * b.mx + k * k * b.ex, y = q * q * b.sy + 2 * q * k * b.my + k * k * b.ey, r = b.r + (b.big - b.r) * Math.min(1, v * 1.6), a = b.a + b.turn * k;
+      c.globalAlpha = Math.min(1, Math.min(state.t - b.at + .2, .2) * 5) * Math.min(1, (1 - v) * 7); if (c.globalAlpha <= 0 || u < -.25) continue;
+      c.fillStyle = inks[b.tint][Math.min(5, v * 14 | 0)]; c.beginPath();
+      for (let i = 0; i < 3; i++) c.lineTo(x + Math.cos(a + i * 2.0944) * r, y + Math.sin(a + i * 2.0944) * r);
+      c.fill();
+    }
+  }, onComplete: () => { cv.remove(); door.remove(); } });
+};
+const gate = (() => { try { return !!K && !reduce && location.hash.length < 2 && !sessionStorage.getItem('entre'); } catch { return false; } })();
+if (gate) entered = new Promise(go => {
+  const door = $('#enter'), root = document.documentElement, behind = $$('main, .nav, .skip');
+  if (!fine) door.textContent = root.lang === 'en' ? 'Tap to enter' : 'Appuie pour entrer';
+  const words = document.createElement('span'); words.textContent = door.textContent; door.setAttribute('aria-label', door.textContent); door.replaceChildren(words);
+  root.classList.add('gate'); behind.forEach(e => { e.inert = true; }); door.hidden = false; lenis?.stop();
+  const chars = new SplitText(words, { type: 'words,chars', aria: 'none' }).chars, show = gsap.from(chars, { opacity: 0, duration: 1.1, ease: 'sine.out', stagger: { each: .035, from: 'center' }, delay: .3 });
+  if (fine) { words.ready = true; lift(words, chars); }
+  let open = false;
+  const enter = e => {
+    if (open) return; open = true;
+    try { sessionStorage.setItem('entre', '1'); } catch {}
+    removeEventListener('keydown', key); show.progress(1); door.style.pointerEvents = 'none';
+    root.classList.remove('gate'); behind.forEach(e => { e.inert = false; }); lenis?.start();
+    words.ready = false; crumble(door, words, chars, e?.detail ? e.clientX : innerWidth / 2); go();
+  };
+  const key = e => { if (!['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'Escape'].includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); enter(); } };
+  door.addEventListener('click', enter); addEventListener('keydown', key);
+});
+
 /* ---------- Constellation ---------- */
 if (K) {
   K.setStages($$('[data-stage]'));
@@ -80,7 +161,7 @@ if (K) {
   // Explosion de la section VFX : l'onde de choc secoue le texte
   const hit = $('[data-stage="vortex"] .wrap');
   if (!reduce) K.state.onBoom = () => gsap.timeline().fromTo(hit, { x: 0, y: 0, rotation: 0 }, { x: -26, y: 6, rotation: -.7, duration: .09, delay: .12, ease: 'power2.out' }).to(hit, { x: 0, y: 0, rotation: 0, duration: 1.3, ease: 'elastic.out(1,.28)' });
-  if (reduce) K.state.intro = 1; else gsap.to(K.state, { intro: 1, duration: 2.6, ease: 'none', delay: .1 });
+  if (reduce) K.state.intro = 1; else entered.then(() => gsap.to(K.state, { intro: 1, duration: 2.6, ease: 'none', delay: .1 }));
   gsap.ticker.add(t => { K.state.vel = lenis ? lenis.velocity : 0; K.frame(t); });
   // Sons (voir sound.js) : ils suivent le trou noir, le défilement et les animations
   if (!reduce) { Sound.button($('#sound')); gsap.ticker.add((t, ms) => Sound.frame(K, Math.min(.05, ms / 1000))); }
@@ -148,7 +229,6 @@ document.fonts.ready.then(() => {
       e.animate([{ ...out(0), easing: 'cubic-bezier(.08,.75,.2,1)' }, { ...out(1), offset: .36, easing: 'cubic-bezier(.7,0,.15,1)' }, out(0)], { duration: 1700 + f * 1500, delay: d / 2.6, composite: 'add' });
     });
   };
-  const ramp = gsap.utils.interpolate(['#ffffff', '#4c86ff', '#8fd0ff']);
 
   if (!reduce) {
     $$('[data-near]').forEach(h => splits.set(h, new SplitText(h, { type: 'words,chars' }).chars));
@@ -156,12 +236,12 @@ document.fonts.ready.then(() => {
     // Accueil : les lettres tombent et s'empilent comme des blocs
     const hero = $('.hero h1');
     // Si la sécurité de index.html a déjà affiché le texte, on ne le cache pas pour l'animer
-    if (!document.documentElement.classList.contains('wait')) hero.ready = true;
-    else gsap.timeline({ delay: .25 })
+    if (!gate && !document.documentElement.classList.contains('wait')) hero.ready = true;
+    else { const fall = gsap.timeline({ paused: true, delay: .25 })
       .from(splits.get(hero), { y: () => -innerHeight * gsap.utils.random(.5, .9), rotation: () => gsap.utils.random(-50, 50), opacity: 0, duration: 1.15, ease: 'bounce.out', stagger: .028 })
       .from('.hero-copy > *, .reset', { opacity: 0, y: 24, duration: 1, ease: 'expo.out', stagger: .1 }, 1.1)
       .from('.logo, .nav nav', { opacity: 0, duration: .8 }, 1.1)
-      .add(() => { hero.ready = true; });
+      .add(() => { hero.ready = true; }); entered.then(() => fall.restart(true)); }
     document.documentElement.classList.remove('wait');   // les lettres sont en place hors de vue : on peut montrer la page
     gsap.to(hero, { yPercent: -45, ease: 'none', scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true } });
 
@@ -246,22 +326,7 @@ document.fonts.ready.then(() => {
   // Titres : les lettres proches de la souris se soulèvent et changent de couleur
   splits.forEach((chars, h) => {
     if (!h.dataset.enter && !h.matches('.hero h1')) h.ready = true;
-    let key = -1;
-    h.addEventListener('pointermove', e => {
-      if (!h.ready) return;
-      const R = parseFloat(getComputedStyle(h).fontSize) * 1.5;
-      const mid = chars.map(c => { const r = c.parentElement.getBoundingClientRect(); return [r.left + c.offsetLeft + c.offsetWidth / 2, r.top + r.height / 2]; });
-      // Un petit son à chaque lettre survolée
-      const at = mid.reduce((b, m, i) => Math.hypot(m[0] - e.clientX, m[1] - e.clientY) < Math.hypot(mid[b][0] - e.clientX, mid[b][1] - e.clientY) ? i : b, 0); if (at !== key) { key = at; Sound.hover('letter', at % 12, e.clientX / innerWidth * 2 - 1); }
-      chars.forEach((c, i) => {
-        const dx = mid[i][0] - e.clientX, k = Math.max(0, 1 - Math.hypot(dx, mid[i][1] - e.clientY) / R);
-        gsap.to(c, { y: -k * R * .2, rotation: dx / R * k * 18, color: ramp(Math.min(1, k * 1.15)), duration: .35, ease: 'power3.out', overwrite: 'auto' });
-      });
-    });
-    h.addEventListener('pointerleave', () => {
-      key = -1;
-      if (h.ready) gsap.to(chars, { y: 0, rotation: 0, color: '#ffffff', duration: .9, ease: 'elastic.out(1,.45)', stagger: { each: .008, from: 'random' }, overwrite: 'auto' });
-    });
+    lift(h, chars);
   });
 
   // Boutons magnétiques
@@ -278,7 +343,7 @@ document.fonts.ready.then(() => {
   const f = $('#follower'); let mx = 0, my = 0, x = 0, y = 0, rot = 0, sc = 1, on = false, seen = false;
   addEventListener('pointermove', e => {
     mx = e.clientX; my = e.clientY; if (!seen) { seen = true; x = mx; y = my; f.style.opacity = 1; }
-    on = !!e.target.closest?.('a,button,.tris'); f.classList.toggle('on', on);
+    on = !!e.target.closest?.('a,button:not(.enter),.tris'); f.classList.toggle('on', on);
   });
   gsap.ticker.add(() => {
     if (!seen) return;

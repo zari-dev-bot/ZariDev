@@ -160,7 +160,7 @@ window.Sound = (() => {
     b.hidden = false; show(true);
     b.addEventListener('click', () => { on = !on; save(on ? '1' : '0'); show(); if (on) wake(); else sleep(); });
     // Les sons se préparent une fois la page affichée, pour être prêts au premier geste
-    const ready = () => setTimeout(() => { const O = window.OfflineAudioContext; if (on && O && !navigator.connection?.saveData) load(new O(2, 1, 48000), bank); }, 2500);
+    const ready = () => setTimeout(() => { const O = window.OfflineAudioContext; if (on && O && !navigator.connection?.saveData) load(new O(2, 1, 48000), bank); }, document.querySelector('#enter')?.hidden === false ? 200 : 2500);
     if (document.readyState === 'complete') ready(); else addEventListener('load', ready, { once: true });
     // Le navigateur n'autorise le son qu'après un geste : on le réveille au premier
     for (const n of ['pointerdown', 'pointerup', 'keydown']) addEventListener(n, () => { if (on && E?.ctx.state !== 'running') wake(); }, { passive: true });

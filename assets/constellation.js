@@ -770,7 +770,7 @@ window.Constellation = (() => {
       if(aR.w<.2){p.y+=k*4.2*uWind*av;p.x+=sin(uT*2.+aR.x*30.)*k*.35*av;show=mix(1.,(1.-k)*.9,av);}
       else show=1.-uVis*av;
     }
-    float it=clamp(uIntro*1.8-aR.y*.8,0.,1.); it=1.-pow(1.-it,4.);
+    float it=clamp(uIntro*1.8-aR.y*.8,0.,1.); it=1.-pow(1.-it,4.); show*=mix(amb?step(fract(aR.w*7.),.16):0.,1.,smoothstep(0.,.3,it));   // avant l'entrée : seulement quelques particules du fond
     p+=(aR.zwx-.5)*vec3(26.,16.,14.)*(1.-it);
     p+=sin(uT*(.5+aR.yzw)+aR.x*40.)*.022*uJit;
     if(!amb){
