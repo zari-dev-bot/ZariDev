@@ -4,28 +4,28 @@ window.Sound = (() => {
   // ★ RÉGLAGES : pour chaque moment, le son (fichier dans assets/sons, '' = pas de son) et son volume
   const SONS = {
     // Souris et boutons
-    survol: ['choix/frappe-11', 0.7], petit: ['choix/touche-10', 0.2], clic: ['choix/pose-23', 1], ouvrir: ['choix/swoosh-05', 1], fermer: ['choix/swoosh-01', 1], suivant: ['choix/swoosh-40', 1], precedent: ['choix/swoosh-42', 1], filtre: ['', 1], barre: ['choix/frappe-17', 0.3],
+    survol: ['choix/touche-32', 0.7], petit: ['choix/touche-10', 0.2], clic: ['choix/pose-23', 1], ouvrir: ['choix/swoosh-05', 1], fermer: ['choix/swoosh-01', 1], suivant: ['choix/swoosh-40', 1], precedent: ['choix/swoosh-42', 1], filtre: ['', 1], barre: ['choix/frappe-37', 0.3],
     // Appui long dans le vide
-    trounoir: ['choix/trou-05', 1], souffle: ['choix/explosion-07', 1],
+    trounoir: ['choix/trou-26', 1], souffle: ['choix/explosion-24', 1],
     // Défilement et personnage
     descendre: ['', 0.8], monter: ['', 0.8], saut: ['', 0.8], casse: ['choix/casse-08', 1.1], recompose: ['', 0.9],
     // Blender
-    'cube-coupe': ['', 0.7], 'cube-tire': ['choix/touche-10', 0.7], 'cube-rentre': ['choix/pose-24', 0.7], 'cube-rond': ['mix/expand', 0.8], 'cube-carre': ['mix/collapse', 0.8],
+    'cube-coupe': ['choix/swoosh-61', 0.7], 'cube-tire': ['choix/swoosh-62', 0.7], 'cube-rentre': ['choix/swoosh-60', 0.7], 'cube-rond': ['mix/expand', 0.8], 'cube-carre': ['mix/collapse', 0.8],
     // Mapper : l'île
     'ile-sol': ['choix/pose-24', 0.3], 'ile-eau': ['choix/pose-24', 0.3], 'ile-petit': ['choix/pose-23', 0.5], 'ile-gros': ['choix/pose-24', 0.5], 'ile-finie': ['choix/reussite-28', 0.8], 'ile-part': ['mix/collapse', 0.6],
     // VFX : la galaxie
-    'vfx-trou': ['choix/trou-07', 1.8], 'vfx-boum': ['choix/explosion-07', 2.2],
+    'vfx-trou': ['choix/trou-26', 1.8], 'vfx-boum': ['choix/explosion-24', 2.2],
     // GFX : la miniature
-    'gfx-trace': ['choix/swoosh-31', 0.6], 'gfx-clic': ['choix/touche-02', 0.7], 'gfx-pinceau': ['mix/swipe', 0.6], 'gfx-texte': ['choix/frappe-08', 0.4], 'gfx-agrandir': ['mix/expand', 0.7], 'gfx-finie': ['', 0.8], 'gfx-calques': ['', 0.7], 'gfx-range': ['', 0.7], 'gfx-reflet': ['', 0.7], 'gfx-part': ['mix/collapse', 0.6],
+    'gfx-trace': ['', 0.6], 'gfx-clic': ['choix/touche-02', 0.7], 'gfx-pinceau': ['choix/swoosh-72', 0.6], 'gfx-texte': ['choix/frappe-08', 0.4], 'gfx-agrandir': ['mix/expand', 0.7], 'gfx-finie': ['', 0.8], 'gfx-calques': ['choix/swoosh-58', 0.7], 'gfx-range': ['choix/swoosh-55', 0.7], 'gfx-reflet': ['', 0.7], 'gfx-part': ['mix/collapse', 0.6],
     // UI : le menu
-    'ui-piece': ['choix/touche-04', 0.55], 'ui-couleur': ['choix/swoosh-08', 0.7], 'ui-survol': ['choix/touche-10', 0.6], 'ui-clic': ['choix/clic-27', 0.7], 'ui-achat': ['mix/purchase', 0.8], 'ui-niveau': ['', 0.8], 'ui-plie': ['choix/swoosh-02', 0.7], 'ui-part': ['', 0.6],
+    'ui-piece': ['choix/touche-04', 0.55], 'ui-couleur': ['choix/swoosh-78', 0.7], 'ui-survol': ['choix/touche-10', 0.6], 'ui-clic': ['choix/clic-56', 0.7], 'ui-achat': ['mix/purchase', 0.8], 'ui-niveau': ['', 0.8], 'ui-plie': ['choix/swoosh-02', 0.7], 'ui-part': ['', 0.6],
     // LuaU : la course
-    'code-texte': ['choix/frappe-08', 0.4], 'code-ligne': ['choix/touche-02', 0.45], 'code-vitesse': ['', 0.8], 'code-poussiere': ['choix/explosion-03', 0.9], 'code-retour': ['', 0.8]
+    'code-texte': ['choix/frappe-08', 0.4], 'code-ligne': ['choix/touche-02', 0.45], 'code-vitesse': ['choix/swoosh-55', 0.8], 'code-poussiere': ['choix/explosion-31', 0.9], 'code-retour': ['', 0.8]
   };
   const VOLUME = .9;             // volume général
   const REPEAT = [1, .5, .25];   // une animation qui tourne en boucle est plus discrète au 2e puis au 3e tour
 
-  const PRISES = { 'mix/swipe': 2 };   // sons en plusieurs prises, jouées à tour de rôle
+  const PRISES = {};   // sons en plusieurs prises, jouées à tour de rôle
   const prises = id => PRISES[id] ? Array.from({ length: PRISES[id] }, (_, i) => id + (i + 1)) : [id];
   const PETITS = /touche|frappe|pose|hover|typing|progress|snap|drop/;   // très répétés : la hauteur change un tout petit peu à chaque fois
   const TROUS = { main: 'trounoir', vortex: 'vfx-trou' };
