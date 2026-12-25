@@ -23,6 +23,8 @@ window.Sound = (() => {
     'code-texte': ['choix/frappe-08', 0.4], 'code-ligne': ['choix/touche-02', 0.45], 'code-vitesse': ['choix/swoosh-55', 0.8], 'code-poussiere': ['choix/explosion-31', 0.9], 'code-retour': ['', 0.8]
   };
   const VOLUME = .9;             // volume général
+  const TEL = { coupe: 110, clair: 7, volume: 1.9 };   // téléphone : son petit haut-parleur ne sort pas les basses. On les enlève sous « coupe » (Hz), et on monte le reste
+  const PETIT = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
   const REPEAT = [1, .5, .25];   // une animation qui tourne en boucle est plus discrète au 2e puis au 3e tour
 
   const PRISES = {};   // sons en plusieurs prises, jouées à tour de rôle
@@ -32,12 +34,14 @@ window.Sound = (() => {
   const lim = v => Math.max(-1, Math.min(1, v));
 
   // Le moteur est séparé du bouton pour pouvoir être testé hors ligne. bank : les sons décodés, remplis au fur et à mesure
-  const engine = (ctx, bank) => {
+  const engine = (ctx, bank, petit = PETIT) => {
     const G = (v, to) => { const g = ctx.createGain(); g.gain.value = v; if (to) g.connect(to); return g; };
     const P = (v, to) => { if (!ctx.createStereoPanner) return G(1, to); const n = ctx.createStereoPanner(); n.pan.value = lim(v); n.connect(to); return n; };
     const glide = (p, v, s) => p.setTargetAtTime(v, ctx.currentTime, s);
     const limit = ctx.createDynamicsCompressor(); limit.threshold.value = -6; limit.knee.value = 4; limit.ratio.value = 12; limit.attack.value = .005; limit.release.value = .3; limit.connect(ctx.destination);
-    const master = G(0, limit), main = G(1, master), touch = G(1, master), world = G(.7, master);   // trou noir, boutons, animations
+    let sortie = limit;
+    if (petit) { const f = (type, hz, db, to) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = hz; n.gain.value = db; n.connect(to); return n; }; sortie = f('highpass', TEL.coupe, 0, f('highshelf', 280, TEL.clair, G(TEL.volume, limit))); }
+    const master = G(0, sortie), main = G(1, master), touch = G(1, master), world = G(.7, master);   // trou noir, boutons, animations
     const turn = {}, last = {}; let alive = 0;
     const find = id => { const l = prises(id); turn[id] = ((turn[id] ?? -1) + 1) % l.length; return bank[l[turn[id]]]; };
     // Joue le son d'un moment. Le même moment ne rejoue jamais à moins de 60 ms d'intervalle
@@ -128,36 +132,10 @@ window.Sound = (() => {
   const sleep = () => { if (!E) return; E.stop(); const g = E.master.gain, t = E.ctx.currentTime; g.cancelScheduledValues(t); g.setTargetAtTime(0, t, .04); clearTimeout(nap); nap = setTimeout(() => E.ctx.suspend(), 350); };
   const say = (fn, ...a) => { if (on && !document.hidden && E?.ctx.state === 'running') E[fn](...a); };
 
-  // Le bouton : un haut-parleur en triangles, comme le logo. Au clic tout se désintègre, puis les mêmes triangles se reforment : des ondes si le son est actif, une croix s'il est coupé
-  const icon = b => {
-    const NS = 'http://www.w3.org/2000/svg', make = (tag, at, to) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); to.append(e); return e; };
-    const svg = b.querySelector('svg'), R = gsap.utils.random, tint = gsap.utils.interpolate(['#1f55ff', '#38a4ff', '#8be0ff', '#ffffff']); svg.textContent = '';
-    const one = (pts, on, off, wave) => { const g = make('g', wave ? { class: 'w' } : {}, svg); make('path', { d: `M${pts.join(' ')}z` }, g); return { g, on, off }; };
-    // Le corps : [les 3 points, éclat de la facette]
-    const M = [12.2, 12], body = [[[2, 8], [8, 8], [2, 16], .1], [[8, 8], [8, 16], [2, 16], 0], [[8, 8], [17, 2], M, .42], [[17, 2], [17, 9], M, .62], [[17, 9], [17, 15], M, .5], [[17, 15], [17, 22], M, .3], [[17, 22], [8, 16], M, .12], [[8, 16], [8, 8], M, .24]].map(([p, q, r, k], i) => {
-      const x = (p[0] + q[0] + r[0]) / 3, y = (p[1] + q[1] + r[1]) / 3, at = { x, y, rotation: 0, scale: .93, opacity: 1 };
-      return one([p, q, r].map(v => (v[0] - x).toFixed(2) + ' ' + (v[1] - y).toFixed(2)), { ...at, fill: tint(k) }, { ...at, fill: ['#6f7788', '#5d6475', '#9aa2b3', '#aab2c2', '#8b93a5', '#747c8e', '#666d7e', '#7d8597'][i] });
-    });
-    // Les ondes, 3 puis 5 triangles, qui deviennent les deux barres de la croix
-    const waves = [[7.6, -42], [7.6, 0], [7.6, 42], [14.4, -50], [14.4, -25], [14.4, 0], [14.4, 25], [14.4, 50]].map(([d, a], i) => {
-      const c = a * Math.PI / 180, far = d > 10, k = [-5, -1.9, 1.9, 5][i % 4], way = i < 4 ? 1 : -1;
-      return one(['2.5 0', '-1.5 2.3', '-1.5 -2.3'], { x: 15 + d * Math.cos(c), y: 12 + d * Math.sin(c), rotation: a, scaleX: far ? 1 : .86, scaleY: far ? 1 : .86, opacity: 1, fill: tint(far ? .94 - Math.abs(a) / 300 : .68) }, { x: 26 + k, y: 12 + k * way, rotation: 45 * way + (k < 0 ? 180 : 0), scaleX: 1.05, scaleY: .62, opacity: 1, fill: '#d5dae4' }, true);
-    });
-    const all = [...body, ...waves]; let tl; gsap.set(all.map(o => o.g), { svgOrigin: '0 0' });
-    return (on, still) => {
-      tl?.kill(); if (still) return all.forEach(o => gsap.set(o.g, on ? o.on : o.off));
-      tl = gsap.timeline();
-      all.forEach((o, i) => {
-        const to = on ? o.on : o.off, a = Math.atan2(to.y - 12, to.x - 16) + R(-.7, .7), d = R(9, 24), late = to.x / 34 * .16;   // la casse part de droite, la reconstruction de gauche
-        tl.to(o.g, { x: '+=' + Math.cos(a) * d, y: '+=' + Math.sin(a) * d, rotation: '+=' + R(-150, 150), scale: R(.25, .6), opacity: R(.35, .9), duration: .42, ease: 'power2.out' }, .16 - late)
-          .to(o.g, { ...to, duration: .72, ease: 'power3.inOut' }, .5 + late);
-      });
-    };
-  };
   const button = b => {
-    const draw = icon(b), show = still => { b.setAttribute('aria-pressed', on); draw(on, still); };
+    const show = () => b.setAttribute('aria-pressed', on);   // le dessin et son animation sont dans style.css
     try { on = localStorage.getItem('son') !== '0'; } catch {}
-    b.hidden = false; show(true);
+    b.hidden = false; show();
     b.addEventListener('click', () => { on = !on; save(on ? '1' : '0'); show(); if (on) wake(); else sleep(); });
     // Les sons se préparent une fois la page affichée, pour être prêts au premier geste
     const ready = () => setTimeout(() => { const O = window.OfflineAudioContext; if (on && O && !navigator.connection?.saveData) load(new O(2, 1, 48000), bank); }, document.querySelector('#enter')?.hidden === false ? 200 : 2500);
