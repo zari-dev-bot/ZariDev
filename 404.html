@@ -6,10 +6,10 @@
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#000000">
 <title>Page introuvable | ZariDev</title>
-<link rel="icon" href="/favicon.ico" sizes="48x48">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="preload" href="/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="/portfolio/favicon.ico" sizes="48x48">
+<link rel="icon" href="/portfolio/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/portfolio/apple-touch-icon.png">
+<link rel="preload" href="/portfolio/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <script>
   /* ★ LANGUE : même règle que la page d'accueil (?lang=en ou ?lang=fr pour forcer) */
   (() => {
@@ -19,7 +19,7 @@
   })();
 </script>
 <style>
-@font-face{font-family:"Inter";src:url(/assets/fonts/inter-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Inter";src:url(/portfolio/assets/fonts/inter-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
 :root{--void:#000;--white:#fff;--ash:#9a9a9a;--iris:#2f6bff;--gutter:clamp(20px,4vw,60px);--out:cubic-bezier(.16,1,.3,1)}
 *,*::before,*::after{box-sizing:border-box}*{margin:0;padding:0}
 html,body{height:100%;background:var(--void);color:var(--white);color-scheme:dark;overflow:hidden}
@@ -62,7 +62,7 @@ h1{margin-top:14px;max-width:7em;font-size:clamp(44px,min(8.6vw,14vh),113px);fon
 <div data-stage="avatar" aria-hidden="true"></div>
 <div data-stage="avatar" class="stage-end" aria-hidden="true"></div>
 
-<a class="logo" href="/" aria-label="ZariDev, accueil" data-en-aria="ZariDev, home">
+<a class="logo" href="/portfolio/" aria-label="ZariDev, accueil" data-en-aria="ZariDev, home">
   <svg viewBox="1 3 73 55" aria-hidden="true"><defs><linearGradient id="lg" gradientUnits="userSpaceOnUse" x1="4" y1="56" x2="70" y2="20"><stop offset="0" stop-color="#0a2ad6"/><stop offset="0.3" stop-color="#2563ff"/><stop offset="0.55" stop-color="#38a4ff"/><stop offset="0.78" stop-color="#8be0ff"/><stop offset="1" stop-color="#ffffff"/></linearGradient></defs><g fill="url(#lg)"><path d="M3 8H42L48 21L30 43H44L50 56H3V43L27 21H3z"/><g class="e"><path d="M47 8H57L52 18z"/><path d="M61 9L70 5L68 15z"/><path d="M56 22L66 19L61 29z"/><path d="M50 43H60L55 53z"/><path d="M64 44L72 40L71 50z"/></g></g><path fill="#fff" opacity=".16" d="M9 21L16 8L22 21zM28 21L35 8L42 21zM27 21L39 32L15 32zM16 43L22 56H10zM30 43L36 56H24z"/></svg>
   <span>ZariDev</span>
 </a>
@@ -71,7 +71,7 @@ h1{margin-top:14px;max-width:7em;font-size:clamp(44px,min(8.6vw,14vh),113px);fon
   <p class="code" aria-hidden="true">404</p>
   <h1 data-en="Lost?">Tu t’es perdu ?</h1>
   <p class="lead" data-en="This page doesn’t exist, or it fell into the void.">Cette page n’existe pas, ou elle est tombée dans le vide.</p>
-  <a class="btn" href="/" data-en="Back to the site">Retour au site</a>
+  <a class="btn" href="/portfolio/" data-en="Back to the site">Retour au site</a>
 </main>
 
 <script>
@@ -81,10 +81,10 @@ if (document.documentElement.lang === 'en') {
   document.querySelectorAll('[data-en-aria]').forEach(el => el.setAttribute('aria-label', el.dataset.enAria));
 }
 </script>
-<script src="/assets/skin.js"></script>
-<script src="/assets/figure.js"></script>
+<script src="/portfolio/assets/skin.js"></script>
+<script src="/portfolio/assets/figure.js"></script>
 <script>window.Figure && (window.Figure.props.length = 0);  // ici, juste le skin et les particules : pas de cubes ni de logos</script>
-<script src="/assets/constellation.js"></script>
+<script src="/portfolio/assets/constellation.js"></script>
 <script>
 (() => {
   const K = window.Constellation;
